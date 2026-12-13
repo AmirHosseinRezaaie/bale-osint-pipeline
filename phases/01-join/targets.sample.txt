@@ -1,0 +1,9 @@
+# One target per line. Lines starting with # are ignored.
+# Usernames (case-insensitive)
+@example_group
+
+# Public profile links
+https://ble.ir/some_public_group
+
+# Invite links (token is CASE-SENSITIVE; copy it exactly)
+https://ble.ir/join/ExampleCaseToken

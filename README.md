@@ -55,7 +55,7 @@
 
 | فاز | نام | خروجی اصلی | وضعیت |
 |:---:|:---|:---|:---:|
-| **۰۱** | 🚪 Join | عضویت تأییدشدهٔ سشن در گروه/کانال هدف | ✅ پیاده‌سازی محلی |
+| **۰۱** | 🚪 Join | عضویت تأییدشدهٔ سشن در گروه/کانال هدف | ✅ منتشرشده در `phases/01-join` |
 | **۰۱.۵** | 📥 Batch Input | ورودی گروهی، گزارش HTML و اجرای قابل تکرار | 🚧 در برنامه |
 | **۰۲** | 🕸️ Common Groups | گراف گروه‌های مشترک بین اعضا | 🗺️ طراحی |
 | **۰۳** | 📨 Collection | استخراج پیام، پروفایل و متادیتای عمومی | 🗺️ طراحی |
@@ -64,7 +64,7 @@
 | **۰۶+** | 🧠 Analysis | تحلیل روابط، فعالیت و گزارش نهایی | 🗺️ چشم‌انداز |
 
 > [!NOTE]
-> این ریپو **docs-first** است. کد ماژول‌ها فعلاً در مخزن عمومی قرار نمی‌گیرد و فقط مستندات، معماری و نقشهٔ راه منتشر می‌شود. انتشار هر ماژول بعد از بازبینی امنیتی و با یک allow rule مشخص در `.gitignore` انجام خواهد شد.
+> این ریپو **مرحله‌ای** است: کد بازبینی‌شدهٔ فاز ۱ در `phases/01-join/` منتشر شده است. کد فازهای بعدی بعد از طراحی، تست و بازبینی امنیتی اضافه می‌شود. `.gitignore` ریشه با allowlist باریک از commit ناخواستهٔ داده و راز جلوگیری می‌کند.
 
 ---
 
@@ -109,7 +109,7 @@ flowchart TD
 
 **وضعیت خروجی‌ها:** `JOINED`، `ALREADY_MEMBER`، `DRY_RUN`، `JOINED_UNVERIFIED`، `JOIN_NOT_CONFIRMED`، `UNCERTAIN`، `NOT_FOUND` و `ERROR`.
 
-> کد اجرایی این فاز در ریپو نیست؛ این بخش فقط قرارداد رفتاری و معماری را مستند می‌کند.
+> کد اجرایی و تست‌های آفلاین این فاز در [`phases/01-join/`](phases/01-join/) قرار دارد. در PowerShell، مقصدهایی که با `@` شروع می‌شوند را داخل کوتیشن بگذارید: `"@example_group"`.
 
 ---
 
@@ -125,18 +125,19 @@ flowchart TD
 
 ---
 
-## 📦 سیاست انتشار: Docs-first, Private-by-default
+## 📦 سیاست انتشار: Docs-first, Reviewed-code
 
-این ریپو عمداً **سبک و بسته** نگه داشته می‌شود:
+این ریپو عمداً **سبک و قابل‌بازبینی** نگه داشته می‌شود:
 
 | ✅ در ریپو منتشر می‌شود | ❌ در ریپو منتشر نمی‌شود |
 |:---|:---|
-| README و مستندات Markdown | کد ماژول‌ها و اسکریپت‌ها |
+| README و مستندات Markdown | کدهای بازبینی‌نشده و ماژول‌های آینده |
 | نقشهٔ راه و معماری | توکن، `.env`، کوکی و session |
 | سیاست‌های امنیتی و مشارکت | دیتاست، خروجی، لاگ و دیتابیس |
+| کد و تست بازبینی‌شدهٔ فاز ۱ | target list واقعی و لینک‌های خصوصی |
 | لایسنس (در آینده) | آرشیو، اسکرین‌شات و فایل‌های حجیم |
 
-فایل `.gitignore` با سیاست **deny-by-default** کار می‌کند: در ریشهٔ ریپو همه‌چیز ignore می‌شود و فقط مستندات با allow rule مشخص عبور می‌کنند. برای انتشار یک ماژول در آینده:
+فایل `.gitignore` با سیاست **deny-by-default** کار می‌کند: در ریشهٔ ریپو همه‌چیز ignore می‌شود و فقط مستندات و مسیرهای صریحاً تأییدشدهٔ فاز ۱ عبور می‌کنند. برای انتشار ماژول جدید:
 
 1. بازبینی امنیتی و پاک‌سازی داده انجام شود.
 2. یک allow rule باریک در `.gitignore` اضافه شود.
@@ -166,29 +167,53 @@ flowchart TD
 
 ---
 
-## 📁 ساختار پیشنهادی
+## 📁 ساختار پروژه
 
 ```text
 bale-osint-pipeline/
-├── README.md              ← تنها سند عمومی فعلی
-├── .gitignore             ← deny-by-default guard
-├── docs/                  ← مستندات Markdown آینده (اختیاری)
+├── README.md
+├── .gitignore                 ← deny-by-default guard
+├── docs/
 │   ├── architecture.md
 │   ├── security.md
 │   └── roadmap.md
-└── ...                    ← کد، داده و نشست‌ها: خارج از مخزن عمومی
+└── phases/
+    ├── README.md
+    ├── 01-join/               ← کد منتشرشدهٔ فاز ۱
+    │   ├── README.md
+    │   ├── bale_joiner_v6.py
+    │   ├── requirements.txt
+    │   ├── .env.example
+    │   ├── targets.sample.txt
+    │   └── tests/
+    │       └── test_joiner.py
+    ├── 02-common-groups/
+    ├── 03-collection/
+    ├── 04-dispatcher/
+    └── 05-join-manager/
 ```
 
 ---
 
 ## 🚀 شروع سریع
 
-```bash
+```powershell
 git clone https://github.com/AmirHosseinRezaaie/bale-osint-pipeline.git
 cd bale-osint-pipeline
+cd "phases\01-join"
+py -3.14 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+python .\bale_joiner_v6.py --login
 ```
 
-در حال حاضر این ریپو **ماژول اجرایی ندارد**. برای دنبال کردن فاز ۱، بخش [فاز ۱ — Join](#-فاز-۱--join) و [سیاست انتشار](#-سیاست-انتشار-docs-first-private-by-default) را بخوانید.
+سپس مقصد را **داخل کوتیشن** بدهید:
+
+```powershell
+python .\bale_joiner_v6.py "@example_group" --dry-run
+```
+
+راهنمای کامل فاز ۱: [`phases/01-join/README.md`](phases/01-join/README.md)
 
 ---
 
@@ -219,13 +244,13 @@ cd bale-osint-pipeline
 <details>
 <summary><b>آیا کد جوینر را می‌توانم ببینم؟</b></summary>
 <br>
-فعلاً نه. این ریپو docs-first است و کد ماژول‌ها بعد از بازبینی امنیتی و به‌صورت مرحله‌ای منتشر می‌شود.
+بله. کد و تست‌های آفلاین فاز ۱ در [`phases/01-join/`](phases/01-join/) قرار دارند. کد فازهای بعدی بعد از بازبینی امنیتی منتشر می‌شود.
 </details>
 
 <details>
-<summary><b>چرا ریپو این‌قدر خالی است؟</b></summary>
+<summary><b>چرا همهٔ ماژول‌ها الان در ریپو نیستند؟</b></summary>
 <br>
-چون عمداً فقط مستندات و سیاست‌ها منتشر می‌شوند. کد، داده و نشست‌ها در مخزن عمومی جایی ندارند.
+چون انتشار مرحله‌ای و بعد از بازبینی امنیتی انجام می‌شود. کد بدون داده، توکن و خروجی منتشر می‌شود.
 </details>
 
 <details>
@@ -244,7 +269,7 @@ cd bale-osint-pipeline
 
 ## 📜 مجوز و حقوق
 
-در حال حاضر این ریپو لایسنس متن‌باز ندارد و همهٔ حقوق محفوظ است. README و مستندات برای معرفی و مستندسازی پروژه منتشر شده‌اند؛ انتخاب لایسنس، انتشار کد و شرایط استفادهٔ تجاری در آینده و به‌صورت شفاف اعلام می‌شود.
+در حال حاضر این ریپو لایسنس متن‌باز ندارد و همهٔ حقوق محفوظ است. README، مستندات و کد فاز ۱ برای معرفی و مستندسازی پروژه منتشر شده‌اند؛ انتخاب لایسنس و شرایط استفادهٔ تجاری در آینده و به‌صورت شفاف اعلام می‌شود.
 
 ---
 
@@ -262,7 +287,7 @@ cd bale-osint-pipeline
 
 **ساخته‌شده با ❤️ برای یادگیری OSINT اخلاقی**
 
-<sub>Docs-first · Private-by-default · Ethical-by-design</sub>
+<sub>Reviewed-code · Ethical-by-design · Privacy-first</sub>
 
 </div>
 
@@ -272,8 +297,8 @@ cd bale-osint-pipeline
 
 **Bale OSINT Pipeline** is a staged, ethical OSINT learning project for Bale (bale.ai / ble.ir). The roadmap covers session join, common-group discovery, public message/profile collection, multi-session dispatch, join management, and relationship analysis.
 
-This repository is intentionally **docs-first**: only documentation, architecture, and policies are published. Working modules, tokens, sessions, datasets, and outputs stay private and are excluded by a deny-by-default `.gitignore`.
+This repository is **phased and review-gated**: reviewed Phase 1 code and its offline tests are published under `phases/01-join/`, while tokens, sessions, datasets, logs, and outputs stay private and are excluded by a deny-by-default `.gitignore`.
 
-**Phase 1 — Join** defines a small, verifiable joiner: parse a username or invite link, resolve the exact destination, join, and independently verify membership. The implementation is not published yet.
+**Phase 1 — Join** provides a small, verifiable joiner: parse a username or invite link, resolve the exact destination, join, and independently verify membership. It includes offline parser/join/verification tests and a `--dry-run` mode.
 
 > This project is for education, research on public data, and testing on accounts/groups you own or are authorised to use. Unauthorised surveillance, mass joining, spam, and bypassing platform limits are out of scope.
