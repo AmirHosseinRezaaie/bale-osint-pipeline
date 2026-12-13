@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-Bale Joiner v6 - a small, readable group/channel joiner for Bale
-================================================================
+Bale Joiner - a small, readable group/channel joiner for Bale
+============================================================
 
 Takes one (or more) public username / invite link and joins it with the
 logged-in Bale account.  This is the Phase-1 building block of the OSINT
@@ -9,11 +9,11 @@ pipeline: get a session into the groups we are allowed to study.
 
 Examples
 --------
-  python bale_joiner_v6.py --login
-  python bale_joiner_v6.py "@example_group"
-  python bale_joiner_v6.py "https://ble.ir/join/ExampleCaseToken"
-  python bale_joiner_v6.py "@group1" "@group2" --dry-run
-  python bale_joiner_v6.py invite:ExampleCaseToken
+  python bale_joiner.py --login
+  python bale_joiner.py "@example_group"
+  python bale_joiner.py "https://ble.ir/join/ExampleCaseToken"
+  python bale_joiner.py "@group1" "@group2" --dry-run
+  python bale_joiner.py invite:ExampleCaseToken
 
 Design rules
 ------------
@@ -54,12 +54,8 @@ LOG_DIR = BASE_DIR / "logs"
 TOKEN_FILE = BASE_DIR / ".bale_token"
 RESULTS_FILE = LOG_DIR / "results.jsonl"
 
-__version__ = "6.0.0"
-
 GROUPS_SVC = "bale.groups.v1.Groups"
-SEARCH_SVC = "bale.search.v1.Search"
 
-PEER_USER = 1
 PEER_GROUP = 2
 PUBLIC_HASH = 1  # symbolic access_hash used by Bale for public groups/channels
 
@@ -77,7 +73,7 @@ AUTH_RE = re.compile(
     re.I,
 )
 
-log = logging.getLogger("bale_joiner_v6")
+log = logging.getLogger("bale_joiner")
 
 
 # --------------------------------------------------------------------------- errors
@@ -91,6 +87,10 @@ class AuthError(JoinerError):
 
 class TargetError(JoinerError):
     """The target could not be resolved to a verified destination."""
+
+
+class ResolutionUncertainError(TargetError):
+    """The resolver could not obtain a usable answer from Bale."""
 
 
 # --------------------------------------------------------------------------- targets
@@ -194,7 +194,8 @@ def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
-def write_json(path: Path, obj: Any) -> None:
+def write_json(path: Path | str, obj: Any) -> None:
+    path = Path(path)
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_name(path.name + ".tmp")
@@ -341,35 +342,33 @@ class Joiner:
         )
 
     # ------------------------------------------------------------------ resolve
-    async def _search(self, username: str, peer_type: Optional[int]):
-        pb = self.pb
-        request = pb.SearchPeerRequest()
-        if peer_type is not None:
-            request.query.add().searchPeerTypeCondition.peerType = peer_type
-        request.query.add().searchPieceText.query = username.encode("utf-8")
-        response, empty = await self.call(SEARCH_SVC, "SearchPeer", request)
+    async def _search_contacts(self, username: str) -> tuple[list[dict], bool]:
+        """Resolve a username through the separate Users.SearchContacts RPC."""
+        request = self.pb.SearchContactsRequest()
+        request.request = username.encode("utf-8")
+        response, empty = await self.call("bale.users.v1.Users", "SearchContacts", request)
         if empty or response is None:
             return [], True
 
         hashes = {
-            int(getattr(gp, "groupId", 0) or 0): int(getattr(gp, "accessHash", 0) or 0)
-            for gp in getattr(response, "groupPeers", [])
+            int(getattr(peer, "groupId", 0) or 0): int(getattr(peer, "accessHash", 0) or 0)
+            for peer in getattr(response, "groupPeers", [])
         }
-        candidates = []
-        for item in getattr(response, "searchResults", []):
-            peer = item.peer
-            gid = int(getattr(peer, "id", 0) or 0)
-            if not gid:
-                continue
-            candidates.append(
-                {
-                    "id": gid,
-                    "title": getattr(item, "title", "") or "",
-                    "ptype": int(getattr(peer, "type", 0) or 0),
-                    "hash": hashes.get(gid, 0),
+        candidates: dict[int, dict] = {}
+        for group in getattr(response, "groups", []):
+            gid = int(getattr(group, "id", 0) or 0)
+            if gid:
+                candidates[gid] = {
+                    "id": gid, "title": getattr(group, "title", "") or "",
+                    "ptype": PEER_GROUP, "hash": int(getattr(group, "accessHash", 0) or 0),
                 }
-            )
-        return candidates, False
+        for peer in getattr(response, "groupPeers", []):
+            gid = int(getattr(peer, "groupId", 0) or 0)
+            if gid:
+                candidates.setdefault(gid, {
+                    "id": gid, "title": "", "ptype": PEER_GROUP, "hash": hashes.get(gid, 0),
+                })
+        return list(candidates.values()), False
 
     async def _full_group(self, gid: int, access_hash: int = 0):
         pb = self.pb
@@ -400,46 +399,26 @@ class Joiner:
         return None
 
     async def resolve_username(self, username: str) -> Destination:
-        """Search @name and accept only an exact GetFullGroup nick match."""
+        """Use SearchContacts and accept only an exact GetFullGroup nick match."""
         wanted = username.lstrip("@").lower()
-        seen: dict[int, dict] = {}
-        search_was_empty = False
-
-        # Bale's peerType filter is not a reliable "only groups" filter; the
-        # v4 diagnostics saw real groups under 1/3 and without a filter too.
-        for peer_type in (PEER_GROUP, 1, 3, None):
-            candidates, empty = await self._search(wanted, peer_type)
-            search_was_empty = search_was_empty or empty
-            for candidate in candidates:
-                cid = candidate["id"]
-                if cid in seen:
-                    continue
-                seen[cid] = candidate
-                if candidate["ptype"] == PEER_USER:
-                    log.debug("skip user/bot candidate id=%s title=%r", cid, candidate["title"])
-                    continue
-
-                info = await self._full_group_any(cid, candidate["hash"])
-                if info is None:
-                    log.info("candidate id=%s %r: GetFullGroup returned no data", cid, candidate["title"])
-                    continue
-                if info.nick == wanted:
-                    info.via = f"search(peerType={peer_type}) + GetFullGroup nick"
-                    return info
-                if info.nick:
-                    log.info(
-                        "skip candidate id=%s %r: nick=%r is not @%s",
-                        cid, candidate["title"], info.nick, wanted,
-                    )
-
-        if not seen and search_was_empty:
-            raise TargetError(
-                f"could not resolve @{wanted}: Bale returned empty search responses. "
-                "This can be a hidden server error/rate limit, not proof that the group is missing."
+        candidates, empty = await self._search_contacts(wanted)
+        if empty:
+            raise ResolutionUncertainError(
+                f"could not resolve @{wanted}: Users.SearchContacts returned an empty response. "
+                "The account connection is not enough to establish whether the username exists; "
+                "Bale may have suppressed a server error or restricted this search."
             )
-        raise TargetError(
-            f"could not confirm @{wanted}: no search hit passed the exact GetFullGroup nick check."
-        )
+        for candidate in candidates:
+            info = await self._full_group_any(candidate["id"], candidate["hash"])
+            if info is None:
+                log.info("SearchContacts candidate id=%s: GetFullGroup returned no data", candidate["id"])
+                continue
+            if info.nick == wanted:
+                info.via = "Users.SearchContacts + GetFullGroup exact nick"
+                return info
+            log.info("skip SearchContacts candidate id=%s: nick=%r is not @%s", candidate["id"], info.nick, wanted)
+
+        raise TargetError(f"could not confirm @{wanted}: no SearchContacts result passed the exact GetFullGroup nick check.")
 
     async def preview_invite(self, token: str) -> Destination:
         pb = self.pb
@@ -567,6 +546,8 @@ class Joiner:
         started = time.monotonic()
         try:
             destination = await self.resolve(target)
+        except ResolutionUncertainError as exc:
+            return self._result(target, "UNCERTAIN", str(exc), elapsed=time.monotonic() - started)
         except TargetError as exc:
             return self._result(target, "NOT_FOUND", str(exc), elapsed=time.monotonic() - started)
         except JoinerError as exc:
@@ -755,7 +736,7 @@ def setup_logging(verbose: bool = False) -> None:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Join Bale groups/channels by @username or invite link.",
-        epilog='Example: python bale_joiner_v6.py "@example_group"',
+        epilog='Example: python bale_joiner.py "@example_group"',
     )
     parser.add_argument("targets", nargs="*", help="@username, ble.ir/name, ble.ir/join/TOKEN, or invite:TOKEN")
     parser.add_argument("--login", action="store_true", help="login with phone + SMS code and save the token")
@@ -768,7 +749,6 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--delay", type=float, default=env_num("JOIN_DELAY", 2.0), help="delay between targets in seconds")
     parser.add_argument("--json-out", default=str(LOG_DIR / "last_run.json"), help="summary JSON path")
     parser.add_argument("--verbose", action="store_true", help="debug logging")
-    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     return parser
 
 
@@ -810,7 +790,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     if not token:
         token = pick_token(args) or ""
     if not token:
-        log.error("no Bale token found. Run: python bale_joiner_v6.py --login")
+        log.error("no Bale token found. Run: python bale_joiner.py --login")
         return 2
 
     try:

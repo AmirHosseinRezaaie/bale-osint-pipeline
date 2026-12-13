@@ -1,4 +1,4 @@
-﻿"""Offline tests for bale_joiner_v6 (no network, no real account).
+﻿"""Offline tests for bale_joiner (no network, no real account).
 
 Run from the project folder:
     python -m unittest discover -s tests -v
@@ -14,7 +14,7 @@ from unittest import mock
 PROJECT_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_DIR))
 
-import bale_joiner_v6 as joiner  # noqa: E402
+import bale_joiner as joiner  # noqa: E402
 from bale import bale_pb2 as pb  # noqa: E402
 
 
@@ -55,6 +55,7 @@ class FakeBale:
         nick: str = "example_group",
         member: bool = False,
         empty_full_group: bool = False,
+        empty_contacts: bool = False,
         empty_join: bool = False,
         empty_preview: bool = False,
         invite_member: bool = False,
@@ -62,6 +63,7 @@ class FakeBale:
         self.nick = nick
         self.member = member
         self.empty_full_group = empty_full_group
+        self.empty_contacts = empty_contacts
         self.empty_join = empty_join
         self.empty_preview = empty_preview
         self.invite_member = invite_member
@@ -72,15 +74,12 @@ class FakeBale:
     async def call(self, service, method, request, timeout=10.0):
         self.calls.append((service, method))
 
-        if method == "SearchPeer":
-            response = pb.SearchPeerResponse()
-            result = response.searchResults.add()
-            result.peer.type = 2
-            result.peer.id = 777
-            result.title = b"Test Group"
+        if method == "SearchContacts":
+            if self.empty_contacts:
+                return pb.SearchContactsResponse()
+            response = pb.SearchContactsResponse()
             group_peer = response.groupPeers.add()
             group_peer.groupId = 777
-            group_peer.accessHash = 42
             return response
 
         if method == "GetFullGroup":
@@ -98,6 +97,8 @@ class FakeBale:
             return response
 
         if method == "JoinPublicGroup":
+            peer_fields = {field.name for field in request.peer.DESCRIPTOR.fields}
+            assert peer_fields == {"type", "id"}, peer_fields
             self.join_public_calls += 1
             if self.empty_join:
                 return pb.JoinPublicGroupResponse()
@@ -203,6 +204,23 @@ class JoinFlowTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(result["status"], "NOT_FOUND")
         self.assertEqual(client.join_invite_calls, 0)
+
+    async def test_empty_search_contacts_response_is_uncertain(self):
+        client = FakeBale(empty_contacts=True)
+        result = await joiner.Joiner(client, timeout=1, attempts=1).join_target(
+            joiner.parse_target("@example_group")
+        )
+        self.assertEqual(result["status"], "UNCERTAIN")
+        self.assertEqual(client.join_public_calls, 0)
+
+    async def test_search_contacts_resolves_exact_group(self):
+        client = FakeBale()
+        result = await joiner.Joiner(client, timeout=1, attempts=1).join_target(
+            joiner.parse_target("@example_group")
+        )
+        self.assertEqual(result["status"], "JOINED")
+        self.assertIn(("bale.users.v1.Users", "SearchContacts"), client.calls)
+        self.assertNotIn(("bale.search.v1.Search", "SearchPeer"), client.calls)
 
 
 if __name__ == "__main__":

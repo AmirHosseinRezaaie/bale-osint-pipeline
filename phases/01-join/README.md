@@ -1,8 +1,8 @@
-# Bale Joiner v6
+# Bale Joiner
 
 جوینر ساده و مستقل برای عضویت یک اکانت بله در گروه/کانال عمومی؛ اولین قطعه از پروژهٔ آموزشی OSINT.
 
-این نسخه برخلاف `bale_joiner_v4` ماشین حالت، صف چندصدتایی، تأیید تایپی و منطق حدس‌زدن ندارد. هدف آن دقیقاً همان چیزی است که برای مرحلهٔ اول لازم داریم: **یک مقصد مشخص را بگیر، resolve کن، نشان بده و عضو شو.**
+جوینر فاز اول پروژهٔ آموزشی OSINT بله است: **یک مقصد مشخص را بگیر، resolve کن، نشان بده و عضویت را تأیید کن.**
 
 > ⚠️ **استفادهٔ مسئولانه:** این ابزار فقط برای اکانت خودتان و گروه‌هایی است که اجازهٔ عضویت/بررسی در آن‌ها را دارید. عضویت انبوه، اسپم، دورزدن محدودیت‌ها و رصد افراد بدون رضایت، خارج از هدف این پروژه و ریسک حقوقی/اخلاقی است.
 
@@ -38,7 +38,7 @@ python -m pip install -r requirements.txt
 ## ورود (یک‌بار)
 
 ```powershell
-python .\bale_joiner_v6.py --login
+python .\bale_joiner.py --login
 ```
 
 شماره را به شکل بین‌المللی وارد کنید (مثلاً `989120000000`). کد پیامکی را بزنید. توکن در فایل `.bale_token` ذخیره می‌شود و در `.gitignore` است.
@@ -46,7 +46,7 @@ python .\bale_joiner_v6.py --login
 اگر ترجیح می‌دهید توکن روی دیسک ذخیره نشود:
 
 ```powershell
-python .\bale_joiner_v6.py --login --no-save
+python .\bale_joiner.py --login --no-save
 ```
 
 روش‌های دیگر تأمین توکن (به ترتیب اولویت):
@@ -65,7 +65,7 @@ python .\bale_joiner_v6.py --login --no-save
 ### عضویت با آیدی
 
 ```powershell
-python .\bale_joiner_v6.py "@example_group"
+python .\bale_joiner.py "@example_group"
 ```
 
 > [!IMPORTANT]
@@ -74,7 +74,7 @@ python .\bale_joiner_v6.py "@example_group"
 ### عضویت با لینک دعوت
 
 ```powershell
-python .\bale_joiner_v6.py "https://ble.ir/join/ExactCaseToken"
+python .\bale_joiner.py "https://ble.ir/join/ExactCaseToken"
 ```
 
 توکن دعوت **حساس به بزرگی/کوچکی حروف** است. برنامه آن را lowercase نمی‌کند و حدس هم نمی‌زند.
@@ -82,15 +82,19 @@ python .\bale_joiner_v6.py "https://ble.ir/join/ExactCaseToken"
 ### فقط بررسی مقصد (بدون عضویت)
 
 ```powershell
-python .\bale_joiner_v6.py "@example_group" --dry-run
+python .\bale_joiner.py "@example_group" --dry-run
 ```
 
 خروجی شامل شناسه، عنوان، نوع (گروه/کانال)، تعداد اعضا و روش resolve است. این حالت هیچ RPC عضویتی نمی‌فرستد.
 
+### روش پیدا کردن گروه
+
+برای یوزرنیم از RPC مستقل `bale.users.v1.Users.SearchContacts` استفاده می‌شود. سپس `GetFullGroup` عنوان و nick را بررسی می‌کند و فقط تطبیق دقیق اجازهٔ عضویت می‌دهد. `SearchPeer` برای این هدف پاسخ خالی می‌داد و از مسیر اجرایی حذف شده است.
+
 ### چند مقصد پشت سر هم
 
 ```powershell
-python .\bale_joiner_v6.py "@group_one" "@group_two" "https://ble.ir/join/Token" --delay 3
+python .\bale_joiner.py "@group_one" "@group_two" "https://ble.ir/join/Token" --delay 3
 ```
 
 ### فرم‌های ورودی پشتیبانی‌شده
@@ -123,7 +127,6 @@ python .\bale_joiner_v6.py "@group_one" "@group_two" "https://ble.ir/join/Token"
 | `--delay` | ۲ | فاصلهٔ بین مقصدها (ثانیه) |
 | `--json-out` | `logs/last_run.json` | مسیر خلاصهٔ JSON |
 | `--verbose` | خاموش | لاگ DEBUG |
-| `--version` | — | نمایش نسخه |
 
 متغیرهای `.env`: `BALE_TOKEN`، `RPC_TIMEOUT`، `RPC_ATTEMPTS`، `JOIN_DELAY`، `TARGETS`.
 
@@ -134,7 +137,7 @@ python .\bale_joiner_v6.py "@group_one" "@group_two" "https://ble.ir/join/Token"
 ```text
 ورودی
   │
-  ├─ یوزرنیم ──► SearchPeer (چند نوع فیلتر) ──► GetFullGroup
+  └─ یوزرنیم ──► Users.SearchContacts ──► GetFullGroup و تطبیق دقیق nick
   │                                              │
   │                              nick دقیقاً برابر است؟ ── نه ──► NOT_FOUND
   │                                              │ بله
@@ -202,9 +205,9 @@ python -m unittest discover -s tests -v
 
 **`rejected the session token`** → توکن منقضی شده؛ دوباره `--login`.
 
-**`GetFullGroup returned no data` / `empty search responses`** → پاسخ خالی SDK؛ می‌تواند خطای پنهان یا محدودیت باشد. با `--dry-run --verbose` دوباره امتحان کنید و بین درخواست‌ها فاصله بگذارید.
+**`empty search responses` / وضعیت `UNCERTAIN`** → `Users.SearchContacts` پاسخ قابل استفاده نداده است. این وضعیت به معنی نامعتبر بودن قطعی یوزرنیم نیست.
 
-**`no search hit passed the exact GetFullGroup nick check`** → نتیجهٔ جست‌وجو با nick دقیق یکی نیست. عمداً join نمی‌شود تا اشتباهی وارد گروه دیگری نشوید. لینک دعوت دقیق یا یوزرنیم صحیح را بررسی کنید.
+**`no SearchContacts result passed the exact GetFullGroup nick check`** → نتیجهٔ جست‌وجو با nick دقیق یکی نیست. عمداً join نمی‌شود تا اشتباهی وارد گروه دیگری نشوید. لینک دعوت دقیق یا یوزرنیم صحیح را بررسی کنید.
 
 **`JOIN_NOT_CONFIRMED`** → گروه ممکن است تأیید ادمین یا محدودیت عضویت داشته باشد؛ این خطا را با تکرار کورکورانه دور نزنید.
 
@@ -215,7 +218,7 @@ python -m unittest discover -s tests -v
 ```text
 bale-osint-pipeline/
 └── phases/01-join/
-    ├── bale_joiner_v6.py
+    ├── bale_joiner.py
     ├── requirements.txt
     ├── .env.example
     ├── targets.sample.txt

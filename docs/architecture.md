@@ -50,10 +50,10 @@ flowchart TB
 
 | لایه | مسئولیت | نمونه |
 |:---|:---|:---|
-| Entry / CLI | parse ورودی، help، انتخاب حالت | `bale_joiner_v6.py` |
+| Entry / CLI | parse ورودی و اجرای جوینر | `bale_joiner.py` |
 | Config | `.env`، environment، مسیر فایل توکن | `load_env_file`, `pick_token` |
 | Target parsing | یوزرنیم، لینک پروفایل، لینک دعوت | `parse_target` |
-| Resolver | تبدیل ورودی به مقصد تأییدشده | `SearchPeer` + `GetFullGroup` |
+| Resolver | تبدیل ورودی به مقصد تأییدشده | `Users.SearchContacts` + `GetFullGroup` |
 | Transport | فراخوانی RPC با timeout و retry | `BaleClient.call` |
 | Join | عضویت عمومی یا دعوتی | `JoinPublicGroup` / `JoinGroup` |
 | Verification | بررسی مستقل عضویت | `GetFullGroup` / `GetGroupPreview` |
@@ -73,7 +73,7 @@ bale-osint-pipeline/
     ├── README.md
     ├── 01-join/
     │   ├── README.md
-    │   ├── bale_joiner_v6.py
+    │   ├── bale_joiner.py
     │   ├── requirements.txt
     │   ├── .env.example
     │   ├── targets.sample.txt

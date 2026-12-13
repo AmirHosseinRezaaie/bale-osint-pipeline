@@ -181,7 +181,7 @@ bale-osint-pipeline/
     ├── README.md
     ├── 01-join/               ← کد منتشرشدهٔ فاز ۱
     │   ├── README.md
-    │   ├── bale_joiner_v6.py
+    │   ├── bale_joiner.py
     │   ├── requirements.txt
     │   ├── .env.example
     │   ├── targets.sample.txt
@@ -204,13 +204,13 @@ cd "phases\01-join"
 py -3.14 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
-python .\bale_joiner_v6.py --login
+python .\bale_joiner.py --login
 ```
 
 سپس مقصد را **داخل کوتیشن** بدهید:
 
 ```powershell
-python .\bale_joiner_v6.py "@example_group" --dry-run
+python .\bale_joiner.py "@example_group" --dry-run
 ```
 
 راهنمای کامل فاز ۱: [`phases/01-join/README.md`](phases/01-join/README.md)
