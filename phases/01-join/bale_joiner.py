@@ -35,6 +35,8 @@ from __future__ import annotations
 import argparse
 import asyncio
 import base64
+import csv
+import hashlib
 import json
 import logging
 import logging.handlers
@@ -93,6 +95,10 @@ class ResolutionUncertainError(TargetError):
     """The resolver could not obtain a usable answer from Bale."""
 
 
+class RateLimitError(JoinerError):
+    """Bale asked the client to slow down; the current run must stop."""
+
+
 # --------------------------------------------------------------------------- targets
 @dataclass
 class Target:
@@ -101,7 +107,18 @@ class Target:
     value: str         # username (lowercase) or exact invite token
 
     def describe(self) -> str:
-        return f"@{self.value}" if self.kind == "username" else f"invite:{self.value}"
+        if self.kind == "username":
+            return f"@{self.value}"
+        digest = hashlib.sha256(self.value.encode("utf-8")).hexdigest()[:8]
+        return f"invite:[redacted]#{digest}"
+
+
+@dataclass
+class InputTarget:
+    row: int
+    raw: str
+    target: Optional[Target] = None
+    error: Optional[str] = None
 
 
 def _username_target(raw: str, name: str) -> Target:
@@ -214,6 +231,238 @@ def append_jsonl(path: Path, obj: Any) -> None:
         log.warning("could not append %s: %s", path, exc)
 
 
+def write_failed_report(path: Path, records: list[dict]) -> None:
+    """Write a private, Excel-friendly CSV containing failed targets and reasons."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fields = ("row", "target", "status", "reason", "title", "destination_kind", "time")
+    with path.open("w", encoding="utf-8-sig", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fields, extrasaction="ignore")
+        writer.writeheader()
+        writer.writerows(records)
+
+
+def write_retry_input(path: Path, suffix: str, targets: list[str]) -> None:
+    """Write retry targets in the same file format as the original input."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if suffix == ".txt":
+        path.write_text("".join(f"{target}\n" for target in targets), encoding="utf-8")
+    elif suffix == ".csv":
+        with path.open("w", encoding="utf-8-sig", newline="") as handle:
+            writer = csv.writer(handle)
+            writer.writerow(["url"])
+            writer.writerows([[target] for target in targets])
+    elif suffix == ".xlsx":
+        from openpyxl import Workbook
+
+        workbook = Workbook()
+        sheet = workbook.active
+        sheet.title = "Targets"
+        sheet.append(["url"])
+        for target in targets:
+            sheet.append([target])
+        workbook.save(path)
+        workbook.close()
+    elif suffix == ".json":
+        path.write_text(json.dumps({"targets": targets}, ensure_ascii=False, indent=2), encoding="utf-8")
+    else:
+        raise ValueError(f"unsupported retry input format {suffix!r}")
+
+
+def build_failure_exports(
+    entries: list[InputTarget], results: list[dict], checkpoint: Optional[dict]
+) -> tuple[list[dict], list[str]]:
+    """Combine this run with checkpoint outcomes and retain original input strings."""
+    successful = {"JOINED", "ALREADY_MEMBER", "DRY_RUN", "DUPLICATE"}
+    processed = dict((checkpoint or {}).get("processed", {}))
+    invalid_by_row: dict[int, dict] = {}
+    for record in results:
+        if record.get("status") == "INVALID_INPUT":
+            invalid_by_row[int(record.get("row", 0))] = record
+        elif record.get("target_sha256") and record.get("status") != "DUPLICATE":
+            processed[record["target_sha256"]] = record
+
+    report: list[dict] = []
+    retry_targets: list[str] = []
+    exported: set[str] = set()
+    for entry in entries:
+        if entry.target is None:
+            invalid = invalid_by_row.get(entry.row)
+            if invalid:
+                report.append({
+                    "row": entry.row,
+                    "target": safe_input_label(entry.raw),
+                    "status": "INVALID_INPUT",
+                    "reason": invalid.get("detail", "invalid target"),
+                    "title": "",
+                    "destination_kind": "",
+                    "time": invalid.get("time", ""),
+                })
+            continue
+
+        fingerprint = target_fingerprint(entry.target)
+        if fingerprint in exported:
+            continue
+        exported.add(fingerprint)
+        outcome = processed.get(fingerprint)
+        if not outcome or outcome.get("status") in successful:
+            continue
+        status = str(outcome.get("status", "ERROR"))
+        report.append({
+            "row": entry.row,
+            # Invite tokens stay redacted in the reason report; the private retry
+            # input below preserves the exact original string for re-use.
+            "target": safe_target_label(entry.target),
+            "status": status,
+            "reason": outcome.get("detail", "no reason was recorded"),
+            "title": outcome.get("title", ""),
+            "destination_kind": outcome.get("destination_kind", ""),
+            "time": outcome.get("time", ""),
+        })
+        retry_targets.append(entry.raw)
+    return report, retry_targets
+
+
+def sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _cell_text(value: Any) -> str:
+    return str(value).strip() if value is not None else ""
+
+
+def safe_parse_error(raw: str, error: BaseException) -> str:
+    message = str(error).replace(raw, "[redacted input]")
+    if "invite" in raw.lower() or "/join/" in raw.lower() or "join/" in raw.lower():
+        message = re.sub(r"invalid invite token: ['\"][^'\"]*['\"]", "invalid invite token: '[redacted]'", message, flags=re.I)
+    return message
+
+
+def safe_input_label(raw: str) -> str:
+    """Keep invalid input identifiable without exposing an invite token."""
+    value = (raw or "").strip()
+    if value.lower().startswith("invite:"):
+        return "invite:[redacted]"
+    if value.lower().startswith("join/"):
+        return "join/[redacted]"
+    return re.sub(r"(?i)(/join/)[^/?#]+", r"\1[redacted]", value)
+
+
+def _records_from_rows(rows: list[list[Any]]) -> list[tuple[int, str]]:
+    """Extract a link column from tabular rows; fall back to column one."""
+    if not rows:
+        return []
+    header = [_cell_text(value).lower() for value in rows[0]]
+    aliases = {"url", "link", "target", "username", "invite", "لینک", "نشانی", "هدف"}
+    column = next((index for index, name in enumerate(header) if name in aliases), 0)
+    start = 1 if any(name in aliases for name in header) else 0
+    result: list[tuple[int, str]] = []
+    for row_index, row in enumerate(rows[start:], start=start + 1):
+        if column >= len(row):
+            continue
+        value = _cell_text(row[column])
+        if value and not value.startswith("#"):
+            result.append((row_index, value))
+    return result
+
+
+def load_input_targets(path: Path) -> list[InputTarget]:
+    """Read TXT, CSV, XLSX or JSON input and retain row-level parse errors."""
+    if not path.is_file():
+        raise ValueError(f"input file does not exist: {path}")
+    suffix = path.suffix.lower()
+    records: list[tuple[int, str]] = []
+    if suffix == ".txt":
+        for line_no, line in enumerate(path.read_text(encoding="utf-8-sig").splitlines(), 1):
+            value = line.strip()
+            if value and not value.startswith("#"):
+                records.append((line_no, value))
+    elif suffix == ".csv":
+        with path.open("r", encoding="utf-8-sig", newline="") as handle:
+            sample = handle.read(8192)
+            handle.seek(0)
+            try:
+                dialect = csv.Sniffer().sniff(sample, delimiters=",;\t")
+            except csv.Error:
+                dialect = csv.excel
+            records = _records_from_rows(list(csv.reader(handle, dialect)))
+    elif suffix == ".xlsx":
+        try:
+            from openpyxl import load_workbook
+        except ImportError as exc:
+            raise ValueError("XLSX support requires openpyxl; run pip install -r requirements.txt") from exc
+        workbook = load_workbook(path, read_only=True, data_only=True)
+        try:
+            sheet = workbook.active
+            records = _records_from_rows([list(row) for row in sheet.iter_rows(values_only=True)])
+        finally:
+            workbook.close()
+    elif suffix == ".json":
+        payload = json.loads(path.read_text(encoding="utf-8-sig"))
+        values = payload.get("targets", []) if isinstance(payload, dict) else payload
+        if not isinstance(values, list):
+            raise ValueError("JSON input must be a list or an object with a 'targets' list")
+        for row_no, item in enumerate(values, 1):
+            if isinstance(item, str):
+                value = item.strip()
+            elif isinstance(item, dict):
+                value = next((_cell_text(item.get(key)) for key in ("url", "link", "target") if item.get(key)), "")
+            else:
+                value = ""
+            if value and not value.startswith("#"):
+                records.append((row_no, value))
+    else:
+        raise ValueError(f"unsupported input format {suffix!r}; use .txt, .csv, .xlsx or .json")
+
+    result: list[InputTarget] = []
+    for row_no, raw in records:
+        try:
+            result.append(InputTarget(row=row_no, raw=raw, target=parse_target(raw)))
+        except ValueError as exc:
+            safe_error = safe_parse_error(raw, exc)
+            result.append(InputTarget(row=row_no, raw=raw, error=safe_error))
+    return result
+
+
+def target_fingerprint(target: Target) -> str:
+    return hashlib.sha256(f"{target.kind}:{target.value}".encode("utf-8")).hexdigest()
+
+
+def load_checkpoint(path: Path, source: Path, source_hash: str, reset: bool = False) -> dict:
+    if reset and path.exists():
+        path.unlink()
+    if path.exists():
+        state = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(state, dict) or not isinstance(state.get("processed"), dict):
+            raise ValueError("checkpoint file has an invalid structure; use --reset-state to start over")
+        if state.get("source_sha256") != source_hash:
+            raise ValueError("input file changed since the checkpoint was created; use --reset-state to start over")
+        return state
+    return {
+        "schema": 1,
+        "source_file": source.name,
+        "source_sha256": source_hash,
+        "created_at": now_iso(),
+        "updated_at": now_iso(),
+        "processed": {},
+    }
+
+
+def save_checkpoint(path: Path, state: dict) -> None:
+    state["updated_at"] = now_iso()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(path.name + ".tmp")
+    temporary.write_text(json.dumps(state, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
+    os.replace(temporary, path)
+
+
+def safe_target_label(target: Target) -> str:
+    return target.describe()
+
+
 def load_env_file(path: Path) -> None:
     """Tiny .env loader; real environment variables always win."""
     if not path.exists():
@@ -321,7 +570,10 @@ class Joiner:
                 raise
             except (asyncio.TimeoutError, TimeoutError, OSError) as exc:
                 last_error = exc
-                log.warning("RPC %s.%s failed (%s: %s)", service, method, type(exc).__name__, exc)
+                if method in {"JoinGroup", "GetGroupPreview"}:
+                    log.warning("RPC %s.%s failed (%s); invite details redacted", service, method, type(exc).__name__)
+                else:
+                    log.warning("RPC %s.%s failed (%s: %s)", service, method, type(exc).__name__, exc)
             except Exception as exc:  # noqa: BLE001 - transport errors have many shapes
                 text = str(exc)
                 if AUTH_RE.search(text):
@@ -329,17 +581,22 @@ class Joiner:
                         "Bale rejected the session token. Run with --login to get a fresh token."
                     ) from exc
                 if FLOOD_RE.search(text):
-                    last_error = exc
-                    log.warning("RPC %s.%s looks rate-limited: %s", service, method, text)
+                    log.error("RPC %s.%s was rate-limited; stopping this run", service, method)
+                    raise RateLimitError(
+                        "Bale returned a rate-limit response. The run stopped; wait and retry later."
+                    ) from exc
                 else:
                     last_error = exc
-                    log.warning("RPC %s.%s failed: %s", service, method, text)
+                    if method in {"JoinGroup", "GetGroupPreview"}:
+                        log.warning("RPC %s.%s failed (%s); invite details redacted", service, method, type(exc).__name__)
+                    else:
+                        log.warning("RPC %s.%s failed: %s", service, method, text)
             if attempt < self.attempts:
                 await asyncio.sleep(min(2 ** attempt, 10))
-        raise JoinerError(
-            f"{service}.{method} failed after {self.attempts} attempt(s): "
-            f"{type(last_error).__name__ if last_error else 'unknown'}: {last_error}"
-        )
+        error_detail = type(last_error).__name__ if last_error else "unknown"
+        if method not in {"JoinGroup", "GetGroupPreview"}:
+            error_detail += f": {last_error}"
+        raise JoinerError(f"{service}.{method} failed after {self.attempts} attempt(s): {error_detail}")
 
     # ------------------------------------------------------------------ resolve
     async def _search_contacts(self, username: str) -> tuple[list[dict], bool]:
@@ -390,6 +647,8 @@ class Joiner:
             try:
                 info = await self._full_group(gid, access_hash)
             except AuthError:
+                raise
+            except RateLimitError:
                 raise
             except JoinerError as exc:
                 log.debug("GetFullGroup(%s, hash=%s) failed: %s", gid, access_hash, exc)
@@ -463,6 +722,8 @@ class Joiner:
                     return JoinOutcome(member=True, answered=True)
         except AuthError:
             raise
+        except RateLimitError:
+            raise
         except JoinerError as exc:
             log.warning("join RPC failed (%s); verifying membership anyway", exc)
 
@@ -477,8 +738,10 @@ class Joiner:
             response, empty = await self.call(GROUPS_SVC, "GetGroupPreview", request)
         except AuthError:
             raise
+        except RateLimitError:
+            raise
         except JoinerError as exc:
-            log.warning("invite membership check failed: %s", exc)
+            log.warning("invite membership check failed (%s); invite details redacted", type(exc).__name__)
             return None
         if empty or response is None or not response.HasField("group"):
             return None
@@ -499,8 +762,10 @@ class Joiner:
                     return JoinOutcome(member=True, answered=True)
         except AuthError:
             raise
+        except RateLimitError:
+            raise
         except JoinerError as exc:
-            log.warning("invite join RPC failed (%s); verifying membership anyway", exc)
+            log.warning("invite join RPC failed (%s); verifying membership anyway", type(exc).__name__)
 
         member = await self._verify_invite(token)
         return JoinOutcome(member=member, answered=answered or member is not None)
@@ -516,7 +781,8 @@ class Joiner:
     ) -> dict:
         record = {
             "time": now_iso(),
-            "target": target.raw,
+            "target": safe_target_label(target),
+            "target_sha256": target_fingerprint(target),
             "kind": target.kind,
             "status": status,
             "detail": detail,
@@ -535,7 +801,7 @@ class Joiner:
         append_jsonl(RESULTS_FILE, record)
         log.info(
             "RESULT %-40s %-18s %s%s",
-            target.raw,
+            safe_target_label(target),
             status,
             detail,
             f" | {destination.title!r}" if destination and destination.title else "",
@@ -550,6 +816,10 @@ class Joiner:
             return self._result(target, "UNCERTAIN", str(exc), elapsed=time.monotonic() - started)
         except TargetError as exc:
             return self._result(target, "NOT_FOUND", str(exc), elapsed=time.monotonic() - started)
+        except AuthError as exc:
+            return self._result(target, "AUTH_ERROR", str(exc), elapsed=time.monotonic() - started)
+        except RateLimitError as exc:
+            return self._result(target, "RATE_LIMITED", str(exc), elapsed=time.monotonic() - started)
         except JoinerError as exc:
             return self._result(target, "ERROR", str(exc), elapsed=time.monotonic() - started)
 
@@ -580,6 +850,10 @@ class Joiner:
             else:
                 outcome = await self._join_public(destination)
         except JoinerError as exc:
+            if isinstance(exc, AuthError):
+                return self._result(target, "AUTH_ERROR", str(exc), destination, time.monotonic() - started)
+            if isinstance(exc, RateLimitError):
+                return self._result(target, "RATE_LIMITED", str(exc), destination, time.monotonic() - started)
             return self._result(target, "ERROR", str(exc), destination, time.monotonic() - started)
 
         elapsed = time.monotonic() - started
@@ -659,32 +933,94 @@ def pick_token(args: argparse.Namespace) -> Optional[str]:
 
 
 # --------------------------------------------------------------------------- run
-async def run(args: argparse.Namespace, token: str, targets: list[Target]) -> dict:
+async def run(
+    args: argparse.Namespace,
+    token: str,
+    entries: list[InputTarget],
+    checkpoint: Optional[dict] = None,
+) -> dict:
     from bale import BaleClient
 
     started = now_iso()
-    client = BaleClient(token)
-    log.info("connecting to Bale ...")
-    await client.connect()
-    log.info("connected")
+    results: list[dict] = []
+    seen: set[str] = set()
+    completed_before = 0
+    stop_reason = "completed"
+    valid_entries = [entry for entry in entries if entry.target is not None]
+    if not valid_entries:
+        log.warning("input contains no valid targets")
+    client = None
+    joiner = None
     try:
-        joiner = Joiner(
-            client,
-            timeout=args.timeout,
-            attempts=args.attempts,
-            dry_run=args.dry_run,
-        )
-        results = []
-        for index, target in enumerate(targets):
-            if index and args.delay > 0:
+        if valid_entries:
+            client = BaleClient(token)
+            log.info("connecting to Bale ...")
+            await client.connect()
+            log.info("connected")
+            joiner = Joiner(
+                client,
+                timeout=args.timeout,
+                attempts=args.attempts,
+                dry_run=args.dry_run,
+            )
+        attempted = 0
+        for entry in entries:
+            target = entry.target
+            if target is None:
+                record = {
+                    "time": now_iso(), "row": entry.row, "target": f"row:{entry.row}",
+                    "status": "INVALID_INPUT", "detail": entry.error or "invalid target",
+                }
+                results.append(record)
+                append_jsonl(RESULTS_FILE, record)
+                log.error("INPUT row=%s INVALID_INPUT %s", entry.row, record["detail"])
+                continue
+
+            fingerprint = target_fingerprint(target)
+            if fingerprint in seen:
+                record = {
+                    "time": now_iso(), "row": entry.row, "target": safe_target_label(target),
+                    "target_sha256": fingerprint, "status": "DUPLICATE",
+                    "detail": "duplicate target in input; already handled at its first occurrence",
+                }
+                results.append(record)
+                append_jsonl(RESULTS_FILE, record)
+                log.info("INPUT row=%s DUPLICATE %s", entry.row, safe_target_label(target))
+                continue
+            seen.add(fingerprint)
+
+            previous = (checkpoint or {}).get("processed", {}).get(fingerprint, {})
+            if previous.get("status") in {"JOINED", "ALREADY_MEMBER"}:
+                completed_before += 1
+                log.info("RESUME skip row=%s %s status=%s", entry.row, safe_target_label(target), previous["status"])
+                continue
+
+            if attempted and args.delay > 0:
                 log.info("waiting %.1fs before the next target", args.delay)
                 await asyncio.sleep(args.delay)
-            results.append(await joiner.join_target(target))
+            assert joiner is not None
+            log.info("TARGET row=%s %s", entry.row, safe_target_label(target))
+            record = await joiner.join_target(target)
+            record["row"] = entry.row
+            results.append(record)
+            attempted += 1
+            if checkpoint is not None:
+                checkpoint.setdefault("processed", {})[fingerprint] = record
+                save_checkpoint(Path(args.state_file), checkpoint)
+            if record.get("status") == "RATE_LIMITED":
+                stop_reason = "rate_limited"
+                log.error("stopping queue after Bale rate limit; remaining targets stay pending")
+                break
+            if record.get("status") == "AUTH_ERROR":
+                stop_reason = "authentication_failed"
+                log.error("stopping queue because Bale rejected the session token")
+                break
     finally:
-        try:
-            await client.close()
-        except Exception as exc:  # noqa: BLE001
-            log.debug("close failed: %s", exc)
+        if client is not None:
+            try:
+                await client.close()
+            except Exception as exc:  # noqa: BLE001
+                log.debug("close failed: %s", exc)
 
     counts: dict[str, int] = {}
     for record in results:
@@ -693,10 +1029,32 @@ async def run(args: argparse.Namespace, token: str, targets: list[Target]) -> di
         "started": started,
         "finished": now_iso(),
         "dry_run": bool(args.dry_run),
+        "input_file": Path(args.input_file).name if args.input_file else None,
+        "resume_skipped": completed_before,
+        "stop_reason": stop_reason,
         "counts": counts,
         "results": results,
     }
     write_json(args.json_out, summary)
+    if checkpoint is not None:
+        checkpoint["last_run"] = {
+            "started": started, "finished": summary["finished"],
+            "counts": counts, "stop_reason": stop_reason,
+        }
+        save_checkpoint(Path(args.state_file), checkpoint)
+    if args.input_file:
+        report, retry_targets = build_failure_exports(entries, results, checkpoint)
+        report_path = LOG_DIR / "failed_with_reasons.csv"
+        retry_path = LOG_DIR / f"failed_targets{Path(args.input_file).suffix.lower()}"
+        write_failed_report(report_path, report)
+        write_retry_input(retry_path, Path(args.input_file).suffix.lower(), retry_targets)
+        summary["failed_report_file"] = str(report_path)
+        summary["retry_input_file"] = str(retry_path)
+        summary["failed_targets"] = len(retry_targets)
+        summary["failure_report_rows"] = len(report)
+        write_json(args.json_out, summary)
+        log.info("failed targets with reasons written to %s (%d row(s))", report_path, len(report))
+        log.info("retry input written to %s (%d target(s))", retry_path, len(retry_targets))
     log.info("summary: %s", counts)
     log.info("full result written to %s", args.json_out)
     return summary
@@ -743,6 +1101,14 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--phone", help="phone number for --login (international form)")
     parser.add_argument("--no-save", action="store_true", help="with --login: keep the token in memory only")
     parser.add_argument("--token", help="access token (default: BALE_TOKEN or .bale_token)")
+    parser.add_argument("--input-file", default=os.getenv("INPUT_FILE", "").strip() or None,
+                        help="read targets from .txt, .csv, .xlsx or .json (default: INPUT_FILE in .env)")
+    parser.add_argument("--state-file", default=os.getenv("STATE_FILE", "logs/progress.json"),
+                        help="private JSON checkpoint used to resume an interrupted input-file run")
+    parser.add_argument("--reset-state", action="store_true",
+                        help="discard the old checkpoint and start a fresh input-file run")
+    parser.add_argument("--validate-input", action="store_true",
+                        help="parse and validate the input file without connecting to Bale")
     parser.add_argument("--dry-run", action="store_true", help="resolve and print the destination; never join")
     parser.add_argument("--timeout", type=float, default=env_num("RPC_TIMEOUT", 15.0), help="per-RPC timeout in seconds")
     parser.add_argument("--attempts", type=int, default=env_num("RPC_ATTEMPTS", 3, int), help="RPC attempts per call")
@@ -758,17 +1124,64 @@ def main(argv: Optional[list[str]] = None) -> int:
     args = parser.parse_args(argv)
     setup_logging(args.verbose)
 
-    try:
-        import bale  # noqa: F401
-    except ImportError:
-        log.error("bale-sdk is not installed. Run: python -m pip install -r requirements.txt")
+    checkpoint = None
+    input_path: Optional[Path] = None
+    if args.targets:
+        args.input_file = None
+        entries = []
+        for row_no, raw in enumerate(args.targets, 1):
+            try:
+                entries.append(InputTarget(row=row_no, raw=raw, target=parse_target(raw)))
+            except ValueError as exc:
+                entries.append(InputTarget(row=row_no, raw=raw, error=safe_parse_error(raw, exc)))
+        if args.validate_input:
+            valid = sum(entry.target is not None for entry in entries)
+            invalid = len(entries) - valid
+            log.info("argument validation: valid=%d invalid=%d", valid, invalid)
+            for entry in entries:
+                if entry.error:
+                    log.error("INPUT argument=%d INVALID_INPUT %s", entry.row, entry.error)
+            return 0 if invalid == 0 else 1
+    elif args.input_file:
+        input_path = Path(args.input_file)
+        if not input_path.is_absolute():
+            input_path = BASE_DIR / input_path
+        try:
+            entries = load_input_targets(input_path)
+        except (OSError, ValueError, json.JSONDecodeError) as exc:
+            log.error("could not read input file: %s", exc)
+            return 2
+        log.info("input file: %s (%d row(s))", input_path.name, len(entries))
+        if args.validate_input:
+            valid = sum(entry.target is not None for entry in entries)
+            invalid = len(entries) - valid
+            log.info("input validation: valid=%d invalid=%d", valid, invalid)
+            for entry in entries:
+                if entry.error:
+                    log.error("INPUT row=%s INVALID_INPUT %s", entry.row, entry.error)
+            return 0 if invalid == 0 else 1
+        try:
+            state_path = Path(args.state_file)
+            if not state_path.is_absolute():
+                state_path = BASE_DIR / state_path
+            args.state_file = str(state_path)
+            checkpoint = load_checkpoint(state_path, input_path, sha256_file(input_path), reset=args.reset_state)
+        except (OSError, ValueError, json.JSONDecodeError) as exc:
+            log.error("could not load checkpoint: %s", exc)
+            return 2
+    else:
+        parser.error("provide positional targets or set INPUT_FILE in .env")
+
+    if not entries:
+        log.error("input contains no targets")
         return 2
 
-    raw_targets = list(args.targets)
-    if not raw_targets:
-        env_targets = os.getenv("TARGETS", "").strip()
-        if env_targets:
-            raw_targets = shlex.split(env_targets)
+    if not args.validate_input:
+        try:
+            import bale  # noqa: F401
+        except ImportError:
+            log.error("bale-sdk is not installed. Run: python -m pip install -r requirements.txt")
+            return 2
 
     if args.login:
         try:
@@ -782,26 +1195,15 @@ def main(argv: Optional[list[str]] = None) -> int:
     else:
         token = ""
 
-    if not raw_targets:
-        parser.error(
-            "no target given (positional target, TARGETS in .env, or --login alone). "
-            'In PowerShell, quote targets starting with @: "@example_group"'
-        )
     if not token:
         token = pick_token(args) or ""
     if not token:
         log.error("no Bale token found. Run: python bale_joiner.py --login")
         return 2
 
+    log.info("targets loaded: %d (%d invalid)", len(entries), sum(entry.target is None for entry in entries))
     try:
-        targets = [parse_target(item) for item in raw_targets]
-    except ValueError as exc:
-        log.error("invalid target: %s", exc)
-        return 2
-
-    log.info("targets: %s", ", ".join(t.describe() for t in targets))
-    try:
-        summary = asyncio.run(run(args, token, targets))
+        summary = asyncio.run(run(args, token, entries, checkpoint=checkpoint))
     except KeyboardInterrupt:
         log.warning("interrupted by user")
         return 130
@@ -811,7 +1213,7 @@ def main(argv: Optional[list[str]] = None) -> int:
 
     bad = {
         status for status in summary.get("counts", {})
-        if status not in {"JOINED", "ALREADY_MEMBER", "DRY_RUN"}
+        if status not in {"JOINED", "ALREADY_MEMBER", "DRY_RUN", "DUPLICATE"}
     }
     return 0 if not bad else 1
 

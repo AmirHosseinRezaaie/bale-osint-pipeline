@@ -1,0 +1,7 @@
+{
+  "targets": [
+    "@example_group",
+    "https://ble.ir/example_channel",
+    "https://ble.ir/join/ExampleCaseToken"
+  ]
+}

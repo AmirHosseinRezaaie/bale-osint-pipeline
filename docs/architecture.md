@@ -17,14 +17,15 @@
 ```mermaid
 flowchart TB
     subgraph Input[ورودی]
-        T[Target list / CLI]
+        T[CLI or TXT / CSV / XLSX / JSON]
         C[Config / .env]
     end
 
     subgraph Core[هسته]
         P[Parser]
         R[Resolver]
-        J[Join service]
+        Q[Input validation and checkpoint]
+        J[Per-target reviewed join service]
         V[Membership verifier]
         S[Session / token provider]
     end
@@ -32,10 +33,11 @@ flowchart TB
     subgraph Output[خروجی]
         L[Redacted logs]
         J1[JSONL results]
-        J2[Run summary]
+        J2[Run summary and progress JSON]
     end
 
-    T --> P
+    T --> Q
+    Q --> P
     C --> S
     P --> R
     R --> J
@@ -52,6 +54,8 @@ flowchart TB
 |:---|:---|:---|
 | Entry / CLI | parse ورودی و اجرای جوینر | `bale_joiner.py` |
 | Config | `.env`، environment، مسیر فایل توکن | `load_env_file`, `pick_token` |
+| File input | خواندن TXT/CSV/XLSX/JSON و گزارش خطای هر ردیف | `load_input_targets` |
+| Checkpoint | fingerprint فایل، ذخیرهٔ اتمیک و resume | `load_checkpoint`, `save_checkpoint` |
 | Target parsing | یوزرنیم، لینک پروفایل، لینک دعوت | `parse_target` |
 | Resolver | تبدیل ورودی به مقصد تأییدشده | `Users.SearchContacts` + `GetFullGroup` |
 | Transport | فراخوانی RPC با timeout و retry | `BaleClient.call` |
@@ -76,7 +80,12 @@ bale-osint-pipeline/
     │   ├── bale_joiner.py
     │   ├── requirements.txt
     │   ├── .env.example
-    │   ├── targets.sample.txt
+    │   ├── input/
+    │   │   ├── README.md
+    │   │   ├── targets.sample.txt
+    │   │   ├── targets.sample.csv
+    │   │   ├── targets.sample.xlsx
+    │   │   └── targets.sample.json
     │   └── tests/
     │       └── test_joiner.py
     ├── 02-common-groups/
@@ -90,10 +99,10 @@ bale-osint-pipeline/
 ## قرارداد فاز ۱
 
 ```text
-input:  target string + session token + runtime options
-output: per-target result + JSONL record + run summary
-status: JOINED | ALREADY_MEMBER | DRY_RUN | JOINED_UNVERIFIED |
-        JOIN_NOT_CONFIRMED | UNCERTAIN | NOT_FOUND | ERROR
+input:  CLI target or TXT/CSV/XLSX/JSON + session token + runtime options
+output: per-target result + JSONL record + run summary + atomic progress checkpoint
+status: JOINED | ALREADY_MEMBER | DRY_RUN | JOINED_UNVERIFIED | JOIN_NOT_CONFIRMED |
+        UNCERTAIN | NOT_FOUND | INVALID_INPUT | DUPLICATE | RATE_LIMITED | AUTH_ERROR | ERROR
 ```
 
 ### قواعد حل مقصد
@@ -103,6 +112,10 @@ status: JOINED | ALREADY_MEMBER | DRY_RUN | JOINED_UNVERIFIED |
 - توکن دعوت case-sensitive است و هرگز حدس زده یا lowercase نمی‌شود.
 - نتیجهٔ جست‌وجوی فازی به‌صورت خودکار join نمی‌شود.
 - قبل از join، مقصد نمایش داده می‌شود.
+- در ورودی فایل، پس از resolve مقصد درخواست عضویت به‌صورت خودکار ارسال می‌شود.
+- فایل ورودی با SHA-256 به checkpoint متصل است؛ تغییر محتوا نیازمند شروع state تازه است.
+- در صورت دریافت rate limit، صف متوقف می‌شود و باقی مقصدها pending می‌مانند.
+- مقصدهای ناموفق در گزارش دلیل‌ها و فایل retry با فرمت ورودی اصلی ذخیره می‌شوند.
 
 ### قواعد تأیید
 

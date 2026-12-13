@@ -1,0 +1,4 @@
+# One Bale username or invite link per line
+@example_group
+https://ble.ir/example_channel
+https://ble.ir/join/ExampleCaseToken

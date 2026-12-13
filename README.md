@@ -56,7 +56,7 @@
 | فاز | نام | خروجی اصلی | وضعیت |
 |:---:|:---|:---|:---:|
 | **۰۱** | 🚪 Join | عضویت تأییدشدهٔ سشن در گروه/کانال هدف | ✅ منتشرشده در `phases/01-join` |
-| **۰۱.۵** | 📥 Batch Input | ورودی گروهی، گزارش HTML و اجرای قابل تکرار | 🚧 در برنامه |
+| **۰۱.۵** | 📥 File Input | ورودی TXT/CSV/XLSX/JSON، اعتبارسنجی، گزارش و ادامهٔ اجرای قابل تکرار | ✅ در فاز ۱ ادغام شد |
 | **۰۲** | 🕸️ Common Groups | گراف گروه‌های مشترک بین اعضا | 🗺️ طراحی |
 | **۰۳** | 📨 Collection | استخراج پیام، پروفایل و متادیتای عمومی | 🗺️ طراحی |
 | **۰۴** | 🛰️ Dispatcher | توزیع کار بین چند سشن | 🗺️ طراحی |
@@ -107,7 +107,7 @@ flowchart TD
 | **۵. Verify** | بررسی مستقل عضویت؛ چون SDK بعضی خطاهای سرور را پشت پاسخ خالی پنهان می‌کند. |
 | **۶. Report** | ثبت نتیجه در JSONL و خلاصهٔ اجرا، بدون ثبت توکن. |
 
-**وضعیت خروجی‌ها:** `JOINED`، `ALREADY_MEMBER`، `DRY_RUN`، `JOINED_UNVERIFIED`، `JOIN_NOT_CONFIRMED`، `UNCERTAIN`، `NOT_FOUND` و `ERROR`.
+**وضعیت خروجی‌ها:** `JOINED`، `ALREADY_MEMBER`، `DRY_RUN`، `INVALID_INPUT`، `DUPLICATE`، `RATE_LIMITED`، `AUTH_ERROR`، `JOINED_UNVERIFIED`، `JOIN_NOT_CONFIRMED`، `UNCERTAIN`، `NOT_FOUND` و `ERROR`.
 
 > کد اجرایی و تست‌های آفلاین این فاز در [`phases/01-join/`](phases/01-join/) قرار دارد. در PowerShell، مقصدهایی که با `@` شروع می‌شوند را داخل کوتیشن بگذارید: `"@example_group"`.
 
@@ -184,7 +184,12 @@ bale-osint-pipeline/
     │   ├── bale_joiner.py
     │   ├── requirements.txt
     │   ├── .env.example
-    │   ├── targets.sample.txt
+    │   ├── input/                ← نمونه‌های TXT / CSV / XLSX / JSON
+    │   │   ├── README.md
+    │   │   ├── targets.sample.txt
+    │   │   ├── targets.sample.csv
+    │   │   ├── targets.sample.xlsx
+    │   │   └── targets.sample.json
     │   └── tests/
     │       └── test_joiner.py
     ├── 02-common-groups/
@@ -207,11 +212,14 @@ python -m pip install -r requirements.txt
 python .\bale_joiner.py --login
 ```
 
-سپس مقصد را **داخل کوتیشن** بدهید:
+در `.env` مسیر فایل نمونه را تنظیم کنید (`INPUT_FILE=input/targets.sample.txt`) و ابتدا آن را اعتبارسنجی کنید:
 
 ```powershell
-python .\bale_joiner.py "@example_group" --dry-run
+python .\bale_joiner.py --validate-input
+python .\bale_joiner.py --dry-run
 ```
+
+در اجرای فایل، عضویت پس از resolve مقصد به‌صورت خودکار درخواست می‌شود. checkpoint در `logs/progress.json` ذخیره می‌شود تا موارد موفق در اجرای بعدی تکرار نشوند. دو خروجی `failed_with_reasons.csv` و `failed_targets.<ext>` نیز مقصدهای ناموفق و دلایل آن‌ها را ثبت می‌کنند؛ فایل دوم با فرمت ورودی اصلی قابل استفاده مجدد است. ورودی واقعی و خروجی‌ها در Git منتشر نمی‌شوند.
 
 راهنمای کامل فاز ۱: [`phases/01-join/README.md`](phases/01-join/README.md)
 

@@ -367,6 +367,12 @@ $RECYCLE.BIN/
 # -----------------------------------------------------------------------------
 # 13. PUBLIC PHASE 01 — reviewed code only
 # -----------------------------------------------------------------------------
+!/phases/01-join/input/
+!/phases/01-join/input/README.md
+!/phases/01-join/input/targets.sample.txt
+!/phases/01-join/input/targets.sample.csv
+!/phases/01-join/input/targets.sample.xlsx
+!/phases/01-join/input/targets.sample.json
 !/phases/01-join/bale_joiner.py
 !/phases/01-join/requirements.txt
 !/phases/01-join/.env.example

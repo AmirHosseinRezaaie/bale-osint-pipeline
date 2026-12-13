@@ -7,7 +7,11 @@ Run from the project folder:
 from __future__ import annotations
 
 import sys
+import csv
+import json
+import tempfile
 import unittest
+from types import SimpleNamespace
 from pathlib import Path
 from unittest import mock
 
@@ -44,6 +48,119 @@ class ParseTargetTests(unittest.TestCase):
         for raw in ("", "@", "https://ble.ir/join/", "https://example.com/not-bale", "invite:short"):
             with self.subTest(raw=raw), self.assertRaises(ValueError):
                 joiner.parse_target(raw)
+
+
+class FileInputTests(unittest.TestCase):
+    def test_txt_input_and_invalid_rows(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "targets.txt"
+            path.write_text("# comment\n@example_group\nhttps://example.com/nope\ninvite:x\n", encoding="utf-8")
+            entries = joiner.load_input_targets(path)
+        self.assertEqual(len(entries), 3)
+        self.assertEqual(entries[0].target.value, "example_group")
+        self.assertIsNone(entries[1].target)
+        self.assertIn("[redacted input]", entries[1].error)
+        self.assertIsNone(entries[2].target)
+        self.assertNotIn("invite:x", entries[2].error)
+
+    def test_csv_detects_link_column(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "targets.csv"
+            with path.open("w", encoding="utf-8", newline="") as handle:
+                writer = csv.writer(handle)
+                writer.writerow(["title", "link"])
+                writer.writerow(["Example", "@example_group"])
+            entries = joiner.load_input_targets(path)
+        self.assertEqual(len(entries), 1)
+        self.assertEqual(entries[0].target.value, "example_group")
+
+    def test_json_input(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "targets.json"
+            path.write_text(json.dumps({"targets": ["@example_group", {"url": "ble.ir/example_channel"}]}), encoding="utf-8")
+            entries = joiner.load_input_targets(path)
+        self.assertEqual([entry.target.value for entry in entries], ["example_group", "example_channel"])
+
+    def test_xlsx_input_when_dependency_available(self):
+        try:
+            from openpyxl import Workbook
+        except ImportError:
+            self.skipTest("openpyxl is not installed")
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "targets.xlsx"
+            workbook = Workbook()
+            sheet = workbook.active
+            sheet.append(["title", "url"])
+            sheet.append(["Example", "@example_group"])
+            workbook.save(path)
+            entries = joiner.load_input_targets(path)
+        self.assertEqual(entries[0].target.value, "example_group")
+
+    def test_checkpoint_resume_and_input_change_guard(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "targets.txt"
+            source.write_text("@example_group\n", encoding="utf-8")
+            state_path = root / "progress.json"
+            state = joiner.load_checkpoint(state_path, source, joiner.sha256_file(source))
+            target = joiner.parse_target("@example_group")
+            state["processed"][joiner.target_fingerprint(target)] = {"status": "JOINED"}
+            joiner.save_checkpoint(state_path, state)
+            loaded = joiner.load_checkpoint(state_path, source, joiner.sha256_file(source))
+            self.assertEqual(len(loaded["processed"]), 1)
+            source.write_text("@different_group\n", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "input file changed"):
+                joiner.load_checkpoint(state_path, source, joiner.sha256_file(source))
+
+    def test_invite_target_is_redacted_in_logs_and_state_labels(self):
+        target = joiner.parse_target("https://ble.ir/join/SuperSecretInviteToken")
+        self.assertNotIn("SuperSecretInviteToken", joiner.safe_target_label(target))
+        self.assertEqual(len(joiner.target_fingerprint(target)), 64)
+
+    def test_retry_input_preserves_original_format_for_all_supported_types(self):
+        targets = ["@example_group", "https://ble.ir/join/AbC_123-xyz"]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for suffix in (".txt", ".csv", ".xlsx", ".json"):
+                path = root / f"retry{suffix}"
+                joiner.write_retry_input(path, suffix, targets)
+                entries = joiner.load_input_targets(path)
+                self.assertEqual([entry.raw for entry in entries], targets, suffix)
+
+    def test_failure_exports_keep_reasons_separate_from_replay_input(self):
+        entries = [
+            joiner.InputTarget(1, "@failed_group", joiner.parse_target("@failed_group")),
+            joiner.InputTarget(2, "https://ble.ir/join/AbC_123-xyz", joiner.parse_target("https://ble.ir/join/AbC_123-xyz")),
+            joiner.InputTarget(3, "@success_group", joiner.parse_target("@success_group")),
+            joiner.InputTarget(4, "invite:x", error="invalid invite token: '[redacted]'"),
+        ]
+        failed = {
+            "target_sha256": joiner.target_fingerprint(entries[0].target),
+            "target": "@failed_group", "status": "NOT_FOUND", "detail": "could not resolve group",
+            "time": "2026-01-01T00:00:00+00:00",
+        }
+        invite_failed = {
+            "target_sha256": joiner.target_fingerprint(entries[1].target),
+            "target": "invite:[redacted]#12345678", "status": "JOIN_NOT_CONFIRMED",
+            "detail": "membership could not be verified", "time": "2026-01-01T00:00:00+00:00",
+        }
+        success = {
+            "target_sha256": joiner.target_fingerprint(entries[2].target),
+            "target": "@success_group", "status": "JOINED", "detail": "membership verified",
+        }
+        invalid = {"row": 4, "status": "INVALID_INPUT", "detail": entries[3].error}
+        report, retry = joiner.build_failure_exports(entries, [failed, invite_failed, success, invalid], None)
+        self.assertEqual([item["status"] for item in report], ["NOT_FOUND", "JOIN_NOT_CONFIRMED", "INVALID_INPUT"])
+        self.assertEqual(retry, ["@failed_group", "https://ble.ir/join/AbC_123-xyz"])
+        self.assertNotIn("AbC_123-xyz", json.dumps(report))
+        self.assertNotIn("invite:x", json.dumps(report))
+
+        with tempfile.TemporaryDirectory() as directory:
+            report_path = Path(directory) / "failed.csv"
+            joiner.write_failed_report(report_path, report)
+            with report_path.open(encoding="utf-8-sig", newline="") as handle:
+                saved = list(csv.DictReader(handle))
+            self.assertEqual([item["status"] for item in saved], ["NOT_FOUND", "JOIN_NOT_CONFIRMED", "INVALID_INPUT"])
 
 
 class FakeBale:
@@ -133,6 +250,26 @@ class FakeBale:
 
         raise AssertionError(f"unexpected RPC: {service}.{method}")
 
+    async def connect(self):
+        return None
+
+    async def close(self):
+        return None
+
+
+class RateLimitedBale(FakeBale):
+    async def call(self, service, method, request, timeout=10.0):
+        if method == "SearchContacts":
+            raise RuntimeError("429 rate limit: private details must not be logged")
+        return await super().call(service, method, request, timeout)
+
+
+class JoinRateLimitedBale(FakeBale):
+    async def call(self, service, method, request, timeout=10.0):
+        if method == "JoinPublicGroup":
+            raise RuntimeError("429 flood wait")
+        return await super().call(service, method, request, timeout)
+
 
 class JoinFlowTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
@@ -156,6 +293,7 @@ class JoinFlowTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(result["status"], "NOT_FOUND")
         self.assertEqual(client.join_public_calls, 0)
+
 
     async def test_username_already_member(self):
         client = FakeBale(member=True)
@@ -221,6 +359,69 @@ class JoinFlowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["status"], "JOINED")
         self.assertIn(("bale.users.v1.Users", "SearchContacts"), client.calls)
         self.assertNotIn(("bale.search.v1.Search", "SearchPeer"), client.calls)
+
+    async def test_rate_limit_is_reported_without_retrying_join(self):
+        client = RateLimitedBale()
+        result = await joiner.Joiner(client, timeout=1, attempts=3).join_target(
+            joiner.parse_target("@example_group")
+        )
+        self.assertEqual(result["status"], "RATE_LIMITED")
+        self.assertEqual(client.join_public_calls, 0)
+        self.assertIn("wait and retry later", result["detail"])
+
+    async def test_join_rate_limit_is_not_swallowed_by_membership_verification(self):
+        client = JoinRateLimitedBale()
+        result = await joiner.Joiner(client, timeout=1, attempts=3).join_target(
+            joiner.parse_target("@example_group")
+        )
+        self.assertEqual(result["status"], "RATE_LIMITED")
+        self.assertEqual(client.calls.count((joiner.GROUPS_SVC, "GetFullGroup")), 1)
+
+    async def test_file_join_defaults_to_join_without_confirmation_prompt(self):
+        client = FakeBale()
+        instance = joiner.Joiner(client, timeout=1, attempts=1)
+        with mock.patch("builtins.input", side_effect=AssertionError("join must not prompt")):
+            result = await instance.join_target(joiner.parse_target("@example_group"))
+        self.assertEqual(result["status"], "JOINED")
+        self.assertEqual(client.join_public_calls, 1)
+
+
+class BatchResumeTests(unittest.IsolatedAsyncioTestCase):
+    async def test_file_run_persists_join_and_skips_it_on_resume(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "targets.txt"
+            source.write_text("@example_group\n", encoding="utf-8")
+            state_path = root / "progress.json"
+            summary_path = root / "summary.json"
+            entries = joiner.load_input_targets(source)
+            checkpoint = joiner.load_checkpoint(state_path, source, joiner.sha256_file(source))
+            args = SimpleNamespace(
+                timeout=1, attempts=1, dry_run=False, input_file=str(source), delay=0,
+                state_file=str(state_path), json_out=str(summary_path),
+            )
+
+            first_client = FakeBale()
+            with mock.patch("bale.BaleClient", return_value=first_client), \
+                 mock.patch.object(joiner, "append_jsonl", lambda *args, **kwargs: None), \
+                 mock.patch.object(joiner, "LOG_DIR", root / "logs"), \
+                 mock.patch("builtins.input", side_effect=AssertionError("batch join must not prompt")):
+                first = await joiner.run(args, "unused-token", entries, checkpoint)
+            self.assertEqual(first["counts"]["JOINED"], 1)
+            self.assertTrue(state_path.is_file())
+            self.assertTrue((root / "logs" / "failed_with_reasons.csv").is_file())
+            self.assertTrue((root / "logs" / "failed_targets.txt").is_file())
+            self.assertEqual(first_client.join_public_calls, 1)
+
+            resumed_state = joiner.load_checkpoint(state_path, source, joiner.sha256_file(source))
+            second_client = FakeBale()
+            with mock.patch("bale.BaleClient", return_value=second_client), \
+                 mock.patch.object(joiner, "append_jsonl", lambda *args, **kwargs: None), \
+                 mock.patch.object(joiner, "LOG_DIR", root / "logs"):
+                second = await joiner.run(args, "unused-token", entries, resumed_state)
+            self.assertEqual(second["resume_skipped"], 1)
+            self.assertEqual(second_client.calls, [])
+            self.assertEqual(second_client.join_public_calls, 0)
 
 
 if __name__ == "__main__":
