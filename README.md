@@ -1,0 +1,279 @@
+<div align="center">
+
+# 🕵️ Bale OSINT Pipeline
+
+### از یک لینک ساده تا یک پایپ‌لاین کامل OSINT روی بله
+
+[![Phase](https://img.shields.io/badge/PHASE-01%20%C2%B7%20JOIN-22c55e?style=for-the-badge)](#-فاز-۱--join)
+[![Status](https://img.shields.io/badge/STATUS-ACTIVE-0ea5e9?style=for-the-badge)](#-نقشهٔ-راه)
+[![Python](https://img.shields.io/badge/PYTHON-3.11%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)](#)
+[![Ethical](https://img.shields.io/badge/OSINT-ETHICAL-8b5cf6?style=for-the-badge)](#-امنیت-و-حریم-خصوصی)
+[![Stars](https://img.shields.io/github/stars/AmirHosseinRezaaie/bale-osint-pipeline?style=for-the-badge&color=f59e0b)](https://github.com/AmirHosseinRezaaie/bale-osint-pipeline/stargazers)
+[![Last commit](https://img.shields.io/github/last-commit/AmirHosseinRezaaie/bale-osint-pipeline?style=for-the-badge&color=64748b)](https://github.com/AmirHosseinRezaaie/bale-osint-pipeline/commits/main)
+
+<sub>یک پروژهٔ آموزشی، مرحله‌ای و ماژولار برای جمع‌آوری مسئولانهٔ داده‌های عمومی از بله</sub>
+
+</div>
+
+---
+
+> [!WARNING]
+> **استفادهٔ مسئولانه — قانون طلایی**
+>
+> این پروژه برای **یادگیری OSINT، پژوهش روی داده‌های عمومی و آزمایش روی اکانت و گروه‌های خودمان** ساخته شده است.
+> رصد افراد بدون رضایت، عضویت انبوه، اسپم، دورزدن محدودیت‌ها، فروش داده و نقض قوانین یا شرایط استفادهٔ بله در محدودهٔ این پروژه نیست.
+>
+> اگر داده‌ای را نمی‌توانید از یک صفحهٔ عمومی و با اجازهٔ صاحبش جمع کنید، این پروژه جای آن نیست. مسئولیت استفاده با شماست.
+
+---
+
+## ✨ چرا این پروژه؟
+
+| 🧩 ماژولار | 🔍 قابل اتکا | 🛡️ امن‌محور |
+|:---:|:---:|:---:|
+| هر فاز یک مسئولیت مشخص دارد و خروجی‌اش ورودی فاز بعدی است. | تطبیق دقیق هویت مقصد، بررسی مستقل عضویت و ثبت شواهد به‌جای حدس زدن. | توکن، نشست، لاگ و دیتاست از مخزن عمومی جدا می‌مانند؛ انتشار کد مرحله‌ای است. |
+| **📊 قابل تحلیل** | **🧪 تست‌پذیر** | **📚 مستند** |
+| خروجی‌های ساختاریافته برای ساخت گراف، گزارش و داشبورد. | منطق آفلاین و تست‌های بدون شبکه برای رفتارهای حساس. | معماری، نقشهٔ راه و تصمیم‌های امنیتی قبل از انتشار کد نوشته می‌شوند. |
+
+---
+
+## 🎯 هدف پروژه
+
+ساخت یک **پایپ‌لاین مرحله‌ای OSINT** برای بله که در نهایت بتواند:
+
+1. یک یا چند سشن را به گروه‌های هدف برساند.
+2. گروه‌های مشترک بین اعضا را کشف کند.
+3. پیام‌ها و پروفایل‌های **عمومی** را به‌صورت ساختاریافته جمع‌آوری کند.
+4. چند سشن را هماهنگ و سلامت آن‌ها را مدیریت کند.
+5. روابط، فعالیت و سیگنال‌های قابل تحلیل را در قالب گزارش و گراف ارائه دهد.
+
+هدف، ساختن یک «بات جادویی» نیست؛ هدف، **یادگیری مهندسی یک سیستم OSINT قابل اتکا، قابل دفاع و اخلاقی** است.
+
+---
+
+## 🧭 نقشهٔ راه
+
+| فاز | نام | خروجی اصلی | وضعیت |
+|:---:|:---|:---|:---:|
+| **۰۱** | 🚪 Join | عضویت تأییدشدهٔ سشن در گروه/کانال هدف | ✅ پیاده‌سازی محلی |
+| **۰۱.۵** | 📥 Batch Input | ورودی گروهی، گزارش HTML و اجرای قابل تکرار | 🚧 در برنامه |
+| **۰۲** | 🕸️ Common Groups | گراف گروه‌های مشترک بین اعضا | 🗺️ طراحی |
+| **۰۳** | 📨 Collection | استخراج پیام، پروفایل و متادیتای عمومی | 🗺️ طراحی |
+| **۰۴** | 🛰️ Dispatcher | توزیع کار بین چند سشن | 🗺️ طراحی |
+| **۰۵** | 🩺 Join Manager | سلامت سشن، محدودیت نرخ و صف کار | 🗺️ طراحی |
+| **۰۶+** | 🧠 Analysis | تحلیل روابط، فعالیت و گزارش نهایی | 🗺️ چشم‌انداز |
+
+> [!NOTE]
+> این ریپو **docs-first** است. کد ماژول‌ها فعلاً در مخزن عمومی قرار نمی‌گیرد و فقط مستندات، معماری و نقشهٔ راه منتشر می‌شود. انتشار هر ماژول بعد از بازبینی امنیتی و با یک allow rule مشخص در `.gitignore` انجام خواهد شد.
+
+---
+
+## 🏗️ معماری مفهومی
+
+```mermaid
+flowchart TD
+    A[🎯 Target Input] --> B[🧭 Join Manager]
+    B --> C[🔐 Bale Session Pool]
+    C --> D{✅ Membership Verified?}
+    D -- yes --> E[(👥 Group / Channel)]
+    D -- no --> F[📝 Retry / Report]
+    E --> G[🕸️ Common Groups]
+    G --> H[📨 Collector]
+    H --> I[(🗃️ Raw Dataset)]
+    I --> J[🧠 Analyzer]
+    J --> K[📊 Graph / Reports]
+
+    style A fill:#0f172a,color:#fff,stroke:#38bdf8
+    style D fill:#1e293b,color:#fff,stroke:#f59e0b
+    style E fill:#064e3b,color:#fff,stroke:#22c55e
+    style I fill:#312e81,color:#fff,stroke:#8b5cf6
+    style K fill:#7c2d12,color:#fff,stroke:#fb923c
+```
+
+هر ماژول فقط یک کار را خوب انجام می‌دهد. دادهٔ خام از لایهٔ تحلیل جدا می‌ماند و هر تصمیم حساس، شاهد و لاگ دارد.
+
+---
+
+## 🚪 فاز ۱ — Join
+
+**هدف:** یک سشن بله را به مقصد مشخص برساند؛ بدون حدس، بدون عضویت انبوه و با تأیید مستقل.
+
+| مرحله | رفتار |
+|:---:|:---|
+| **۱. Parse** | تشخیص یوزرنیم، لینک پروفایل یا لینک دعوت؛ توکن دعوت حساس به حروف است و تغییر داده نمی‌شود. |
+| **۲. Resolve** | جست‌وجو و تأیید مقصد با تطبیق دقیق `nick`؛ نتیجهٔ فازی به‌طور خودکار join نمی‌شود. |
+| **۳. Preview** | نمایش عنوان، نوع (گروه/کانال)، تعداد اعضا و روش resolve قبل از عضویت. |
+| **۴. Join** | ارسال درخواست عضویت عمومی یا دعوتی. |
+| **۵. Verify** | بررسی مستقل عضویت؛ چون SDK بعضی خطاهای سرور را پشت پاسخ خالی پنهان می‌کند. |
+| **۶. Report** | ثبت نتیجه در JSONL و خلاصهٔ اجرا، بدون ثبت توکن. |
+
+**وضعیت خروجی‌ها:** `JOINED`، `ALREADY_MEMBER`، `DRY_RUN`، `JOINED_UNVERIFIED`، `JOIN_NOT_CONFIRMED`، `UNCERTAIN`، `NOT_FOUND` و `ERROR`.
+
+> کد اجرایی این فاز در ریپو نیست؛ این بخش فقط قرارداد رفتاری و معماری را مستند می‌کند.
+
+---
+
+## 🛡️ امنیت و حریم خصوصی
+
+- 🔐 **توکن و نشست:** هیچ توکن، کوکی یا فایل session در ریپو نیست و نباید باشد.
+- 🧪 **بررسی مستقل:** موفقیت join فقط با شاهد مستقل تأیید می‌شود؛ پاسخ خالی به‌معنای موفقیت نیست.
+- 🎯 **تطبیق دقیق:** یوزرنیم فقط با تطبیق کامل `nick` پذیرفته می‌شود.
+- 🚫 **بدون عضویت انبوه:** ابزار برای فهرست‌های عظیم و رفتار اسپمی طراحی نشده است.
+- 🧹 **دادهٔ خام جدا:** دیتاست، لاگ و خروجی از مخزن عمومی جدا می‌مانند.
+- 📝 **لاگ بدون راز:** لاگ‌ها هرگز توکن یا کوکی چاپ نمی‌کنند.
+- ⚖️ **رضایت و قانون:** فقط دادهٔ عمومی، فقط با اجازه، فقط در چارچوب قوانین.
+
+---
+
+## 📦 سیاست انتشار: Docs-first, Private-by-default
+
+این ریپو عمداً **سبک و بسته** نگه داشته می‌شود:
+
+| ✅ در ریپو منتشر می‌شود | ❌ در ریپو منتشر نمی‌شود |
+|:---|:---|
+| README و مستندات Markdown | کد ماژول‌ها و اسکریپت‌ها |
+| نقشهٔ راه و معماری | توکن، `.env`، کوکی و session |
+| سیاست‌های امنیتی و مشارکت | دیتاست، خروجی، لاگ و دیتابیس |
+| لایسنس (در آینده) | آرشیو، اسکرین‌شات و فایل‌های حجیم |
+
+فایل `.gitignore` با سیاست **deny-by-default** کار می‌کند: در ریشهٔ ریپو همه‌چیز ignore می‌شود و فقط مستندات با allow rule مشخص عبور می‌کنند. برای انتشار یک ماژول در آینده:
+
+1. بازبینی امنیتی و پاک‌سازی داده انجام شود.
+2. یک allow rule باریک در `.gitignore` اضافه شود.
+3. فقط همان مسیر به‌صورت صریح `git add <path>` شود — هرگز `git add .` نزنید.
+
+---
+
+## 🧰 پشتهٔ فناوری
+
+<div align="center">
+
+![Python](https://img.shields.io/badge/Python-3776AB?style=flat-square&logo=python&logoColor=white)
+![Bale SDK](https://img.shields.io/badge/Bale-SDK-0ea5e9?style=flat-square)
+![WebSocket](https://img.shields.io/badge/WebSocket-010101?style=flat-square&logo=websocket&logoColor=white)
+![gRPC-Web](https://img.shields.io/badge/gRPC--Web-244c5a?style=flat-square)
+![JSONL](https://img.shields.io/badge/JSONL-logs-8b5cf6?style=flat-square)
+![SQLite](https://img.shields.io/badge/SQLite-planned-003B57?style=flat-square&logo=sqlite&logoColor=white)
+![NetworkX](https://img.shields.io/badge/NetworkX-planned-f59e0b?style=flat-square)
+
+</div>
+
+- **Python 3.11+** برای ماژول‌ها و ابزارها
+- **bale-sdk** برای ارتباط با API وب بله (غیررسمی و قابل تغییر)
+- **WebSocket / gRPC-Web** در لایهٔ انتقال
+- **JSONL** برای لاگ و خروجی ساختاریافته
+- **SQLite / PostgreSQL** و **NetworkX** برای فازهای داده و گراف (در آینده)
+
+---
+
+## 📁 ساختار پیشنهادی
+
+```text
+bale-osint-pipeline/
+├── README.md              ← تنها سند عمومی فعلی
+├── .gitignore             ← deny-by-default guard
+├── docs/                  ← مستندات Markdown آینده (اختیاری)
+│   ├── architecture.md
+│   ├── security.md
+│   └── roadmap.md
+└── ...                    ← کد، داده و نشست‌ها: خارج از مخزن عمومی
+```
+
+---
+
+## 🚀 شروع سریع
+
+```bash
+git clone https://github.com/AmirHosseinRezaaie/bale-osint-pipeline.git
+cd bale-osint-pipeline
+```
+
+در حال حاضر این ریپو **ماژول اجرایی ندارد**. برای دنبال کردن فاز ۱، بخش [فاز ۱ — Join](#-فاز-۱--join) و [سیاست انتشار](#-سیاست-انتشار-docs-first-private-by-default) را بخوانید.
+
+---
+
+## 🧪 استانداردهای مهندسی
+
+- **Deterministic parsing:** ورودی‌های مبهم حدس زده نمی‌شوند.
+- **Exact identity check:** یوزرنیم فقط با `nick` دقیق.
+- **Independent verification:** join بدون شاهد، موفق حساب نمی‌شود.
+- **Idempotent state:** اجرای دوباره نباید عضو تکراری یا رکورد تکراری بسازد.
+- **Structured logs:** رخدادها به‌صورت JSONL و قابل تحلیل.
+- **Offline tests:** منطق حساس بدون شبکه و اکانت واقعی تست می‌شود.
+- **Rate-limit awareness:** محدودیت سرور به‌عنوان خطای پنهان مدیریت می‌شود.
+- **Least privilege:** هر سشن فقط کاری را می‌کند که برای همان فاز لازم است.
+
+---
+
+## 🤝 مشارکت
+
+- ایده، ایراد معماری یا پیشنهاد امنیتی → **Issue**.
+- درخواست دسترسی به کد خصوصی، دیتاست یا session → پاسخ داده نمی‌شود.
+- گزارش آسیب‌پذیری → لطفاً عمومی منتشر نکنید؛ از مسیر **Security → Report a vulnerability** در گیت‌هاب اطلاع دهید.
+- هیچ PR شامل دادهٔ شخصی، توکن، اسکرین‌شات خصوصی یا کد کپی‌شدهٔ بدون مجوز پذیرفته نمی‌شود.
+
+---
+
+## ❓ پرسش‌های پرتکرار
+
+<details>
+<summary><b>آیا کد جوینر را می‌توانم ببینم؟</b></summary>
+<br>
+فعلاً نه. این ریپو docs-first است و کد ماژول‌ها بعد از بازبینی امنیتی و به‌صورت مرحله‌ای منتشر می‌شود.
+</details>
+
+<details>
+<summary><b>چرا ریپو این‌قدر خالی است؟</b></summary>
+<br>
+چون عمداً فقط مستندات و سیاست‌ها منتشر می‌شوند. کد، داده و نشست‌ها در مخزن عمومی جایی ندارند.
+</details>
+
+<details>
+<summary><b>آیا این پروژه برای رصد افراد است؟</b></summary>
+<br>
+نه. هدف، OSINT آموزشی روی داده‌های عمومی و اکانت/گروه‌های خودمان است. رصد بدون رضایت، اسپم و نقض حریم خصوصی خارج از محدودهٔ پروژه است.
+</details>
+
+<details>
+<summary><b>چرا از bale-sdk استفاده می‌شود؟</b></summary>
+<br>
+بله API رسمی کاربر ندارد و bale-sdk یک لایهٔ غیررسمی برای API وب است. این لایه می‌تواند بدون اطلاع تغییر کند؛ به همین دلیل verification و error handling در طراحی جدی گرفته می‌شود.
+</details>
+
+---
+
+## 📜 مجوز و حقوق
+
+در حال حاضر این ریپو لایسنس متن‌باز ندارد و همهٔ حقوق محفوظ است. README و مستندات برای معرفی و مستندسازی پروژه منتشر شده‌اند؛ انتخاب لایسنس، انتشار کد و شرایط استفادهٔ تجاری در آینده و به‌صورت شفاف اعلام می‌شود.
+
+---
+
+## 👤 نویسنده
+
+**AmirHossein Rezaaie**
+
+[![GitHub](https://img.shields.io/badge/GitHub-AmirHosseinRezaaie-181717?style=flat-square&logo=github)](https://github.com/AmirHosseinRezaaie)
+
+---
+
+<div align="center">
+
+### ⭐ اگر این مسیر برایت مفید بود، به ریپو ستاره بده
+
+**ساخته‌شده با ❤️ برای یادگیری OSINT اخلاقی**
+
+<sub>Docs-first · Private-by-default · Ethical-by-design</sub>
+
+</div>
+
+---
+
+## 🇬🇧 English Overview
+
+**Bale OSINT Pipeline** is a staged, ethical OSINT learning project for Bale (bale.ai / ble.ir). The roadmap covers session join, common-group discovery, public message/profile collection, multi-session dispatch, join management, and relationship analysis.
+
+This repository is intentionally **docs-first**: only documentation, architecture, and policies are published. Working modules, tokens, sessions, datasets, and outputs stay private and are excluded by a deny-by-default `.gitignore`.
+
+**Phase 1 — Join** defines a small, verifiable joiner: parse a username or invite link, resolve the exact destination, join, and independently verify membership. The implementation is not published yet.
+
+> This project is for education, research on public data, and testing on accounts/groups you own or are authorised to use. Unauthorised surveillance, mass joining, spam, and bypassing platform limits are out of scope.

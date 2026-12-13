@@ -1,0 +1,358 @@
+# =============================================================================
+#  Bale OSINT Pipeline — public repository guard
+#  Policy: DOCS-FIRST / PRIVATE-BY-DEFAULT
+#
+#  This repository is the public face of the project. Working code, sessions,
+#  tokens, datasets and outputs stay outside it until they pass a security
+#  review. The final section is a deny-by-default allowlist: even if a file is
+#  not matched by the rules above, it still will not be committed unless it is
+#  explicitly allowed below.
+# =============================================================================
+
+# -----------------------------------------------------------------------------
+# 1. Secrets and credentials — never commit, never force-add
+# -----------------------------------------------------------------------------
+.env
+.env.*
+*.env
+.envrc
+.bale_token
+.bale_token.*
+*.token
+*.tokens
+*.secret
+*.secrets
+secrets/
+secret/
+credentials/
+credential/
+cookies/
+cookies.txt
+auth/
+auth.json
+config.local.*
+config/secrets.*
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+id_rsa*
+id_ed25519*
+id_ecdsa*
+.ssh/
+.netrc
+.git-credentials
+.github/tokens*
+.github/secrets*
+
+# -----------------------------------------------------------------------------
+# 2. Python / virtual environments / build artefacts
+# -----------------------------------------------------------------------------
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+ENV/
+.python-version
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.tox/
+.nox/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+build/
+dist/
+*.egg-info/
+.eggs/
+pip-wheel-metadata/
+site-packages/
+
+# -----------------------------------------------------------------------------
+# 3. Node.js / front-end build artefacts (future dashboards)
+# -----------------------------------------------------------------------------
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-store/
+.next/
+.nuxt/
+.nuxt-*
+.output/
+coverage/
+.vite/
+
+# -----------------------------------------------------------------------------
+# 4. Bale runtime state — tokens, sessions, databases, queues
+# -----------------------------------------------------------------------------
+.bale_token
+.bale_token.*
+sessions/
+session/
+*.session
+*.session-journal
+state/
+states/
+runtime/
+*.pid
+*.lock
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+*.sqlite3-*
+*.db-wal
+*.db-shm
+*.dump
+*.bak
+*.backup
+*.tmp
+*.temp
+
+# -----------------------------------------------------------------------------
+# 5. Logs, dumps and machine-readable output
+# -----------------------------------------------------------------------------
+logs/
+log/
+*.log
+*.jsonl
+*.ndjson
+*.out
+*.err
+last_run.json
+results.jsonl
+report.json
+events.jsonl
+
+# -----------------------------------------------------------------------------
+# 6. Datasets, exports and anything that may contain personal data
+# -----------------------------------------------------------------------------
+data/
+dataset/
+datasets/
+inputs/
+input/
+outputs/
+output/
+exports/
+export/
+backups/
+backup/
+*.csv
+*.tsv
+*.xlsx
+*.xls
+*.xlsm
+*.parquet
+*.feather
+*.pkl
+*.pickle
+*.joblib
+*.npy
+*.npz
+*.h5
+*.sql
+*.txt
+*.pdf
+*.doc
+*.docx
+*.ppt
+*.pptx
+*.rtf
+*.xml
+
+# -----------------------------------------------------------------------------
+# 7. Archives, media and local captures
+# -----------------------------------------------------------------------------
+*.zip
+*.7z
+*.rar
+*.tar
+*.tar.*
+*.tgz
+*.gz
+*.bz2
+*.xz
+*.png
+*.jpg
+*.jpeg
+*.gif
+*.webp
+*.bmp
+*.ico
+*.svg
+*.mp4
+*.mkv
+*.mov
+*.avi
+*.webm
+*.mp3
+*.wav
+*.ogg
+*.m4a
+
+# -----------------------------------------------------------------------------
+# 8. Source code and infrastructure — kept private until release review
+# -----------------------------------------------------------------------------
+*.py
+*.pyw
+*.pyi
+*.ipynb
+*.js
+*.mjs
+*.cjs
+*.ts
+*.tsx
+*.jsx
+*.go
+*.rs
+*.java
+*.kt
+*.kts
+*.c
+*.h
+*.cc
+*.cpp
+*.hpp
+*.cs
+*.php
+*.rb
+*.pl
+*.lua
+*.sh
+*.bash
+*.zsh
+*.fish
+*.ps1
+*.psm1
+*.bat
+*.cmd
+*.proto
+*.graphql
+*.gql
+*.toml
+*.ini
+*.cfg
+*.conf
+*.yaml
+*.yml
+Dockerfile
+Dockerfile.*
+docker-compose*
+Makefile
+makefile
+justfile
+Procfile
+package.json
+package-lock.json
+pnpm-lock.yaml
+yarn.lock
+requirements*.txt
+pyproject.toml
+setup.py
+setup.cfg
+Pipfile*
+poetry.lock
+Cargo.toml
+Cargo.lock
+go.mod
+go.sum
+composer.json
+composer.lock
+
+# Private module / phase directories
+modules/
+module/
+src/
+core/
+app/
+bot/
+bots/
+joiner/
+joiners/
+collector/
+collectors/
+parser/
+parsers/
+pipeline/
+pipelines/
+dispatcher/
+dispatchers/
+manager/
+managers/
+analyzer/
+analyzers/
+analysis/
+osint/
+tools/
+scripts/
+tests/
+test/
+fixtures/
+migrations/
+sql/
+proto/
+protos/
+phase-*/
+phase_*/
+1- Join/
+2-common-groups/
+3-Bale-pipline/
+4-Bale-Dispatcher/
+5-Join-Manager/
+
+# -----------------------------------------------------------------------------
+# 9. Browsers, automation profiles and test artefacts
+# -----------------------------------------------------------------------------
+profiles/
+browser-profiles/
+playwright-report/
+test-results/
+blob-report/
+.trace/
+.traces/
+
+# -----------------------------------------------------------------------------
+# 10. GitHub automation, editor and OS noise
+# -----------------------------------------------------------------------------
+.github/
+.vscode/
+.idea/
+*.iml
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+desktop.ini
+$RECYCLE.BIN/
+
+# =============================================================================
+# 11. DEFAULT DENY — public allowlist
+#
+#  Everything at the repository root is ignored, then a short list of
+#  documentation files is re-allowed. To publish a module later:
+#    1) run a secret/data audit,
+#    2) add a narrow allow rule here,
+#    3) commit with an explicit path (git add <path>), never `git add .`.
+# =============================================================================
+/*
+!/.gitignore
+!/README.md
+!/README_FA.md
+!/LICENSE
+!/LICENSE.md
+!/SECURITY.md
+!/CONTRIBUTING.md
+!/CODE_OF_CONDUCT.md
+!/CHANGELOG.md
+!/docs/
+!/docs/*.md
+!/docs/**/*.md
