@@ -61,6 +61,40 @@ class ExportTests(unittest.TestCase):
         payload = json.loads(outputs["results"].read_text(encoding="utf-8"))
         self.assertEqual(payload["results"][0]["result"]["groups"][0]["group_id"], 9)
 
+    def test_rejected_and_failed_rows_are_both_exported_with_status(self):
+        path = self.root / "users.txt"
+        path.write_text("user_one\nuser_two\nuser_three\n", encoding="utf-8")
+        source = load_input_file(path)
+        checkpoint = Checkpoint.open(self.output / "checkpoint.json", source)
+        checkpoint.update_record(0, status="rejected", reason_code="user_not_found")
+        checkpoint.update_record(1, status="failed", reason_code="empty_user_lookup")
+        checkpoint.update_record(2, status="success", result={"target": "@user_three", "count": 0, "groups": []})
+
+        outputs = write_batch_outputs(source, checkpoint, self.output)
+
+        self.assertEqual(outputs["rejected_retry"].read_text(encoding="utf-8"), "user_one\nuser_two\n")
+        with outputs["rejected_with_reasons"].open(encoding="utf-8", newline="") as handle:
+            rows = list(csv.DictReader(handle))
+        self.assertEqual(
+            [(row["row_number"], row["reason_code"], row["status"]) for row in rows],
+            [("1", "user_not_found", "rejected"), ("2", "empty_user_lookup", "failed")],
+        )
+        self.assertEqual(rows[1]["reason"], "Bale returned no profile for this identifier.")
+
+    def test_pending_rows_are_not_exported_as_unresolved(self):
+        path = self.root / "users.txt"
+        path.write_text("user_one\nuser_two\n", encoding="utf-8")
+        source = load_input_file(path)
+        checkpoint = Checkpoint.open(self.output / "checkpoint.json", source)
+        checkpoint.update_record(0, status="failed", reason_code="rpc_timeout")
+
+        outputs = write_batch_outputs(source, checkpoint, self.output)
+
+        self.assertEqual(outputs["rejected_retry"].read_text(encoding="utf-8"), "user_one\n")
+        with outputs["rejected_with_reasons"].open(encoding="utf-8", newline="") as handle:
+            rows = list(csv.DictReader(handle))
+        self.assertEqual([row["row_number"] for row in rows], ["1"])
+
     def test_xlsx_retry_export_keeps_header_and_rejected_rows(self):
         from openpyxl import Workbook, load_workbook
         path = self.root / "users.xlsx"

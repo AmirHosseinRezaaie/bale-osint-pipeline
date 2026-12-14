@@ -64,6 +64,14 @@ class InputLoaderTests(unittest.TestCase):
         second = load_input_file(path)
         self.assertNotEqual(first.sha256, second.sha256)
 
+    def test_persian_digit_identifier_is_normalized_and_deduplicated(self):
+        path = self.root / "users.txt"
+        path.write_text("@۰۹۱۲۱۲۳۴۵۶۷\n09121234567\n", encoding="utf-8")
+        loaded = load_input_file(path)
+        self.assertEqual([r.status for r in loaded.records], ["pending", "duplicate"])
+        self.assertEqual(loaded.records[0].username, "09121234567")
+        self.assertEqual(loaded.records[1].duplicate_of, 1)
+
 
 if __name__ == "__main__":
     unittest.main()

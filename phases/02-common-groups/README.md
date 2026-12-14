@@ -65,7 +65,7 @@
 | ♻️ حذف تکراری | هر username فقط یک بار درخواست می‌شود |
 | 💾 Checkpoint زنده | ذخیره اتمیک پس از هر کاربر، همراه با نتیجه و وضعیت |
 | 🔁 Resume | ادامه از ردیف‌های pending/failed در اجرای بعدی |
-| 🧾 Rejection reports | CSV report with reason codes and a clean retry file in the original input format |
+| 🧾 Rejection reports | CSV report with status and reason codes plus a clean retry file in the original input format; failed rows are included so they can be re-entered |
 | 🛡️ جلوگیری از اجرای هم‌زمان | فایل lock برای جلوگیری از خراب‌شدن checkpoint |
 | 🌐 تحمل خطای موقت | retry محدود، backoff و تلاش برای اتصال مجدد |
 | 🐢 کنترل سرعت | فاصلهٔ قابل تنظیم بین درخواست‌های کاربران |
@@ -157,8 +157,10 @@ sample_user_02,manual,second sample
 
 ### قواعد ورودی
 
-- فقط username بله پذیرفته می‌شود؛ لینک پروفایل، نام نمایشی و متن آزاد معتبر نیست.
+- فقط username بله یا شناسهٔ عددی (شمارهٔ تلفن) پذیرفته می‌شود؛ لینک پروفایل، نام نمایشی و متن آزاد معتبر نیست.
 - `@` ابتدایی اختیاری است.
+- شناسهٔ عددی هم با `@` و هم بدون آن پذیرفته می‌شود؛ برای نمونه `@09121234567` و `09121234567` یک شناسه‌اند.
+- ارقام فارسی و عربی-هندی (`۰۹۱۲۱۲۳۴۵۶۷`، `٠٩١٢١٢٣٤٥٦٧`) فقط وقتی کل شناسه عددی باشد به ارقام لاتین نرمال می‌شوند؛ usernameهای ترکیبی هرگز بازنویسی نمی‌شوند.
 - نام کاربری تکراری با مقایسهٔ بدون حساسیت به بزرگی حروف فقط یک بار پردازش می‌شود.
 - هر ورودی نامعتبر یا تکراری در checkpoint قابل مشاهده است.
 
@@ -275,6 +277,9 @@ output/batch_checkpoint.json
   "reason_code": null,
   "attempts": 1,
   "result": {
+    "target": "@sample_user_01",
+    "identifier_type": "username",
+    "match_method": "exact_nick",
     "count": 1,
     "groups": [
       {
@@ -299,16 +304,28 @@ output/batch_checkpoint.json
 | `success` | نتیجه از بله دریافت و ذخیره شده |
 | `rejected` | ورودی نامعتبر یا پروفایل پیدا نشده/مبهم |
 | `duplicate` | قبلاً در فایل ورودی آمده و دوباره پردازش نشده |
-| `failed` | خطای فنی؛ در اجرای بعدی دوباره تلاش می‌شود |
+| `failed` | خطای فنی یا نتیجهٔ غیرقطعی؛ در اجرای بعدی دوباره تلاش می‌شود |
 
-کدهای متداول `reason_code` شامل `profile_url_not_supported`، `invalid_at_prefix`، `username_too_short`، `invalid_username_characters`، `duplicate_username`، `user_not_found`، `ambiguous_user`، `empty_user_lookup`، `empty_mutual_groups`، `auth_error`، `rpc_timeout`، `connection_error`، `rate_limited` و `rpc_error` هستند.
+کدهای متداول `reason_code` شامل `profile_url_not_supported`، `invalid_at_prefix`، `username_too_short`، `invalid_username_characters`، `duplicate_username`، `user_not_found`، `ambiguous_user`، `missing_access_hash`، `empty_user_lookup`، `empty_mutual_groups`، `auth_error`، `rpc_timeout`، `connection_error`، `rate_limited` و `rpc_error` هستند.
+
+### شناسهٔ عددی (شمارهٔ تلفن)
+
+بله یک شناسهٔ عددی را به پروفایلی resolve می‌کند که `nick` آن شمارهٔ تلفن نیست، بلکه username معمولی همان حساب است؛ بنابراین تطبیق دقیق `nick` برای این شناسه‌ها ممکن نیست. منطق resolve به‌ترتیب زیر عمل می‌کند:
+
+1. تطبیق دقیق `nick`؛ اگر پیدا شد، `match_method` مقدار `exact_nick` می‌گیرد.
+2. برای شناسهٔ عددی، پذیرش **فقط** وقتی که بله برای همان جست‌وجوی عددی دقیقاً یک پروفایل برگرداند؛ `match_method` مقدار `numeric_unique_profile` می‌گیرد.
+3. اگر پاسخ خالی باشد یا بیش از یک پروفایل برگردد، نتیجه **حدس زده نمی‌شود**: کد `empty_user_lookup` یا `ambiguous_user` ثبت و در همان اجرا تا `MAX_RETRIES` بار با backoff دوباره تلاش می‌شود.
+4. اگر بعد از تلاش‌ها هم نتیجه قطعی نشد، رکورد `failed` می‌ماند — نه `rejected` — و با `RESUME=true` در اجرای بعدی دوباره تلاش می‌شود. فقط username معمولیِ پیدانشده `rejected` دائمی می‌شود.
+
+> [!NOTE]
+> پاسخ خالی جست‌وجوی بله برای شناسه‌های عددی گاهی موقتی است؛ به همین دلیل این حالت به‌عنوان «وجود ندارد» ثبت نمی‌شود. `identifier_type` و `match_method` در checkpoint و `common_groups.json` نگه داشته می‌شوند تا کیفیت شاهد هر رکورد قابل بازبینی باشد.
 
 > [!WARNING]
 > Checkpoint حاوی username و نتیجهٔ گروه‌های مشترک است و دادهٔ حساس عملیاتی محسوب می‌شود. آن را به اشتراک نگذار و در Git منتشر نکن. این فایل صرفاً وضعیت همین اجرای دسته‌ای را نگه می‌دارد؛ فایل ورودی باید در اجرای resume همان فایل قبلی باشد.
 
 ---
 
-## 📊 Logs and rejected-user exports
+## 📊 Logs and unresolved-target exports
 
 مسیر پیش‌فرض:
 
@@ -321,6 +338,7 @@ Important events are written to the rotating log file and the console. Messages 
 - Run start/end, input summary and checkpoint status
 - Target progress and result counts
 - Rejections with short reason codes
+- Transient lookup retries for empty or ambiguous numeric results
 - Retry, reconnect and error events
 - Final success/rejected/duplicate/failed/pending summary
 
@@ -333,12 +351,12 @@ Batch mode automatically creates these files in the checkpoint directory:
 | File | Contents |
 |---|---|
 | `common_groups.json` | Successful users and enriched group metadata, including IDs, returned usernames, membership state and member counts. |
-| `rejected_with_reasons.csv` | Rejected input rows with their reason codes and short English explanations. |
-| `rejected_retry.txt` / `.csv` / `.xlsx` | Rejected users only, in the same format as the source input. CSV rows retain their original columns; XLSX rows retain the source sheet layout. |
+| `rejected_with_reasons.csv` | Rejected **and failed** rows with their `status`, `reason_code` and a short English explanation. |
+| `rejected_retry.txt` / `.csv` / `.xlsx` | Rejected **and failed** users only, in the same format as the source input, so the file can be used as the next `INPUT_FILE`. CSV rows retain their original columns; XLSX rows retain the source sheet layout. |
 
-The retry file can be selected as the next `INPUT_FILE`. These exports contain account-related data and remain local/ignored by Git.
+The retry file can be selected as the next `INPUT_FILE`. A row that exhausted its retries (`failed`) is exported exactly like a rejected row, so no target is ever lost silently; `status` in the CSV tells the two apart. These exports contain account-related data and remain local/ignored by Git.
 
-Group metadata includes the ID, title, returned public username, membership state, member count, group type, owner ID and other fields returned by Bale. The peer access hash is retained in the JSON output because it is returned for the authenticated account. No public URL is inferred from a username until Bale's URL convention is verified, and a private invite link is never inferred or fabricated.
+Each result records `target`, `identifier_type` (`username` or `numeric`) and `match_method` (`exact_nick` or `numeric_unique_profile`) alongside the groups. Group metadata includes the ID, title, returned public username, membership state, member count, group type, owner ID and other fields returned by Bale. The peer access hash is retained in the JSON output because it is returned for the authenticated account. No public URL is inferred from a username until Bale's URL convention is verified, and a private invite link is never inferred or fabricated.
 
 ---
 

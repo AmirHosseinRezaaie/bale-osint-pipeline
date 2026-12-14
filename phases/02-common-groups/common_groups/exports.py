@@ -16,6 +16,15 @@ REJECTION_LABELS = {
     "invalid_username_characters": "The username contains unsupported characters.",
     "user_not_found": "No exact matching Bale profile was found.",
     "ambiguous_user": "Bale returned multiple exact profile matches.",
+    "missing_access_hash": "Bale returned the profile without an access hash.",
+    "empty_user_lookup": "Bale returned no profile for this identifier.",
+    "empty_mutual_groups": "Bale returned an empty mutual-groups response.",
+    "auth_error": "The Bale session was rejected; sign in again.",
+    "rpc_timeout": "The Bale request timed out.",
+    "connection_error": "The connection to Bale failed.",
+    "rate_limited": "Bale rate-limited this account.",
+    "rpc_error": "The Bale RPC failed.",
+    "lookup_failed": "The lookup could not be completed.",
 }
 
 
@@ -32,17 +41,17 @@ def _atomic_text(path: Path, content: str) -> None:
 
 def _write_retry_input(
     source: LoadedInput,
-    rejected: list[dict[str, Any]],
+    unresolved: list[dict[str, Any]],
     output_dir: Path,
     *,
     has_header: bool,
     sheet_name: str,
 ) -> Path:
     path = output_dir / f"rejected_retry.{source.format}"
-    wanted_rows = {int(item["row_number"]) for item in rejected}
+    wanted_rows = {int(item["row_number"]) for item in unresolved}
 
     if source.format == "txt":
-        values = [str(item.get("input_value") or item.get("username") or "") for item in rejected]
+        values = [str(item.get("input_value") or item.get("username") or "") for item in unresolved]
         _atomic_text(path, "".join(f"{value}\n" for value in values))
         return path
 
@@ -104,14 +113,19 @@ def write_batch_outputs(
     has_header: bool = True,
     sheet_name: str = "",
 ) -> dict[str, Path]:
-    """Export successful group details and two rejected-target reports."""
+    """Export successful group details and two unresolved-target reports.
+
+    A row is unresolved when it was rejected or when it failed after its retries
+    were exhausted. Both kinds are exported so they can be re-entered as input
+    on a later run instead of being silently lost.
+    """
     records = checkpoint.payload["records"]
     successful = [
         {"row_number": item["row_number"], "username": item["username"], "result": item["result"]}
         for item in records
         if item.get("status") == "success" and item.get("result") is not None
     ]
-    rejected = [item for item in records if item.get("status") == "rejected"]
+    unresolved = [item for item in records if item.get("status") in {"rejected", "failed"}]
 
     results_path = output_dir / "common_groups.json"
     reasons_path = output_dir / "rejected_with_reasons.csv"
@@ -130,16 +144,18 @@ def write_batch_outputs(
 
     buffer = io.StringIO(newline="")
     writer = csv.writer(buffer)
-    writer.writerow(["row_number", "input_value", "username", "reason_code", "reason"])
-    for item in rejected:
+    writer.writerow(["row_number", "input_value", "username", "reason_code", "reason", "status"])
+    for item in unresolved:
         code = str(item.get("reason_code") or "unknown")
         writer.writerow([
             item.get("row_number"), item.get("input_value") or item.get("username") or "",
-            item.get("username") or "", code, REJECTION_LABELS.get(code, "Rejected by validation or lookup."),
+            item.get("username") or "", code,
+            REJECTION_LABELS.get(code, "Could not resolve this row."),
+            item.get("status") or "",
         ])
     _atomic_text(reasons_path, buffer.getvalue())
 
     retry_path = _write_retry_input(
-        source, rejected, output_dir, has_header=has_header, sheet_name=sheet_name
+        source, unresolved, output_dir, has_header=has_header, sheet_name=sheet_name
     )
     return {"results": results_path, "rejected_with_reasons": reasons_path, "rejected_retry": retry_path}

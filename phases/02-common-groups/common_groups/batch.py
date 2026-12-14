@@ -6,7 +6,12 @@ import logging
 from typing import Any
 
 from .checkpoint import Checkpoint
-from .service import CommonGroupsError, find_common_groups
+from .service import CommonGroupsError, find_common_groups, is_numeric_identifier
+
+# A normal username that Bale cannot match is a permanent rejection.
+PERMANENT_REJECTION_CODES = {"user_not_found", "ambiguous_user"}
+# Lookups that carry no final answer and are worth retrying in this run.
+TRANSIENT_LOOKUP_CODES = {"empty_user_lookup", "empty_mutual_groups", "missing_access_hash"}
 
 
 def _rpc_error_code(exc: Exception) -> str:
@@ -99,18 +104,26 @@ async def process_batch(
                 break
             except CommonGroupsError as exc:
                 reason = exc.code
-                if reason in {"user_not_found", "ambiguous_user"}:
+                # Bale intermittently returns an empty or ambiguous search result
+                # for phone-number handles. Those rows must stay retryable
+                # instead of being rejected permanently.
+                numeric = is_numeric_identifier(username)
+                transient = reason in TRANSIENT_LOOKUP_CODES or (numeric and reason == "ambiguous_user")
+                permanent = reason in PERMANENT_REJECTION_CODES and not (
+                    numeric and reason == "ambiguous_user"
+                )
+                if permanent:
                     checkpoint.update_record(index, status="rejected", reason_code=reason, attempts=attempts, result=None)
                     logger.warning("Target rejected; row=%d code=%s", row, reason)
+                elif transient and run_attempt <= max_retries:
+                    delay = retry_backoff * (2 ** max(0, run_attempt - 1))
+                    logger.warning(
+                        "Transient lookup result; row=%d code=%s attempt=%d/%d wait=%.1fs",
+                        row, reason, run_attempt, max_retries + 1, delay,
+                    )
+                    await asyncio.sleep(delay)
+                    continue
                 else:
-                    if reason in {"empty_user_lookup", "empty_mutual_groups"} and run_attempt <= max_retries:
-                        delay = retry_backoff * (2 ** max(0, run_attempt - 1))
-                        logger.warning(
-                            "Empty response; row=%d code=%s attempt=%d/%d wait=%.1fs",
-                            row, reason, run_attempt, max_retries + 1, delay,
-                        )
-                        await asyncio.sleep(delay)
-                        continue
                     checkpoint.update_record(index, status="failed", reason_code=reason, attempts=attempts, result=None)
                     logger.error("Target failed; row=%d code=%s", row, reason)
                 break
