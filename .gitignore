@@ -379,3 +379,14 @@ $RECYCLE.BIN/
 !/phases/01-join/targets.sample.txt
 !/phases/01-join/tests/
 !/phases/01-join/tests/test_joiner.py
+
+# -----------------------------------------------------------------------------
+# 14. PUBLIC PHASE 02 — common groups finder (reviewed source/tests only)
+# -----------------------------------------------------------------------------
+!/phases/02-common-groups/.gitignore
+!/phases/02-common-groups/.env.example
+!/phases/02-common-groups/requirements.txt
+!/phases/02-common-groups/common_groups/
+!/phases/02-common-groups/common_groups/*.py
+!/phases/02-common-groups/tests/
+!/phases/02-common-groups/tests/*.py
