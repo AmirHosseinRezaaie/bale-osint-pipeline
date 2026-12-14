@@ -29,11 +29,19 @@ class CommonGroupsTests(unittest.TestCase):
 
     def test_groups_are_enriched_and_deduplicated(self):
         mutual = NS(groups=[NS(groupId=7, accessHash=77), NS(groupId=7, accessHash=77), NS(groupId=8, accessHash=88)])
-        details = NS(groups=[NS(id=7, title="Sample group")])
+        details = NS(groups=[NS(id=7, title="Sample group", nick=NS(value="sample_group"),
+                                isMember=NS(value=True), membersCount=NS(value=123),
+                                groupType=2, ownerUid=NS(value=42))])
         result = groups_from_response(mutual, details)
         self.assertEqual(len(result), 2)
         self.assertEqual(result[0]["title"], "Sample group")
+        self.assertEqual(result[0]["username"], "sample_group")
+        self.assertIsNone(result[0]["public_link"])
+        self.assertTrue(result[0]["is_member"])
+        self.assertEqual(result[0]["members_count"], 123)
+        self.assertEqual(result[0]["owner_uid"], 42)
         self.assertEqual(result[1]["title"], "")
+        self.assertIsNone(result[1]["public_link"])
 
 
 if __name__ == "__main__":

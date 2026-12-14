@@ -10,11 +10,11 @@ def login(phone: str | None = None, save: bool = True) -> str:
     from bale import auth
 
     if not phone:
-        phone = input("شماره بله (بین‌المللی، بدون +): ").strip()
+        phone = input("Bale phone number (international format, without +): ").strip()
     digits = re.sub(r"\D", "", phone or "")
     if not digits:
-        raise ValueError("شماره تلفن معتبر نیست.")
-    result = auth.login(int(digits), lambda: input("کد پیامکی بله: ").strip())
+        raise ValueError("Invalid phone number.")
+    result = auth.login(int(digits), lambda: input("Bale verification code: ").strip())
     token = result.access_token
     if save:
         save_token(token)

@@ -9,6 +9,8 @@ BASE_DIR = Path(__file__).resolve().parents[1]
 ENV_FILE = BASE_DIR / ".env"
 TOKEN_FILE = BASE_DIR / ".bale_token"
 LOG_DIR = BASE_DIR / "logs"
+INPUT_DIR = BASE_DIR / "input"
+OUTPUT_DIR = BASE_DIR / "output"
 
 
 def load_dotenv(path: Path = ENV_FILE) -> None:
@@ -26,6 +28,18 @@ def load_dotenv(path: Path = ENV_FILE) -> None:
             os.environ[key] = value
 
 
+def _env_bool(name: str, default: bool) -> bool:
+    raw = os.getenv(name)
+    if raw is None:
+        return default
+    value = raw.strip().lower()
+    if value in {"1", "true", "yes", "on"}:
+        return True
+    if value in {"0", "false", "no", "off"}:
+        return False
+    raise ValueError(f"{name} must be true/false, yes/no, on/off or 1/0")
+
+
 @dataclass(frozen=True)
 class Settings:
     rpc_timeout: float = 20.0
@@ -33,6 +47,16 @@ class Settings:
     log_file: Path = LOG_DIR / "common-groups.log"
     log_max_bytes: int = 2_000_000
     log_backup_count: int = 5
+    input_file: Path = INPUT_DIR / "users.txt"
+    input_format: str = "auto"
+    input_column: str = "username"
+    input_sheet: str = ""
+    input_has_header: bool = True
+    checkpoint_file: Path = OUTPUT_DIR / "batch_checkpoint.json"
+    resume: bool = True
+    request_delay: float = 1.0
+    max_retries: int = 2
+    retry_backoff: float = 2.0
 
     @classmethod
     def from_environment(cls) -> "Settings":
@@ -41,17 +65,39 @@ class Settings:
             timeout = float(os.getenv("RPC_TIMEOUT", "20"))
             max_bytes = int(os.getenv("LOG_MAX_BYTES", "2000000"))
             backups = int(os.getenv("LOG_BACKUP_COUNT", "5"))
+            request_delay = float(os.getenv("REQUEST_DELAY_SECONDS", "1"))
+            max_retries = int(os.getenv("MAX_RETRIES", "2"))
+            retry_backoff = float(os.getenv("RETRY_BACKOFF_SECONDS", "2"))
         except ValueError as exc:
-            raise ValueError("RPC_TIMEOUT, LOG_MAX_BYTES and LOG_BACKUP_COUNT must be numeric") from exc
-        if timeout <= 0 or max_bytes < 1024 or backups < 1:
-            raise ValueError("Invalid runtime settings: timeout > 0, log size >= 1024, backups >= 1")
+            raise ValueError("Numeric runtime settings contain an invalid value") from exc
+        if timeout <= 0 or max_bytes < 1024 or backups < 1 or request_delay < 0 or max_retries < 0 or retry_backoff < 0:
+            raise ValueError("Invalid runtime settings: timeout > 0, log size >= 1024, backups >= 1, delays/retries >= 0")
         level = os.getenv("LOG_LEVEL", "INFO").upper()
         if level not in {"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"}:
             raise ValueError("LOG_LEVEL must be DEBUG, INFO, WARNING, ERROR or CRITICAL")
         log_file = Path(os.getenv("LOG_FILE", str(LOG_DIR / "common-groups.log"))).expanduser()
         if not log_file.is_absolute():
             log_file = BASE_DIR / log_file
-        return cls(timeout, level, log_file.resolve(), max_bytes, backups)
+        input_file = Path(os.getenv("INPUT_FILE", "input/users.txt")).expanduser()
+        if not input_file.is_absolute():
+            input_file = BASE_DIR / input_file
+        checkpoint_file = Path(os.getenv("CHECKPOINT_FILE", "output/batch_checkpoint.json")).expanduser()
+        if not checkpoint_file.is_absolute():
+            checkpoint_file = BASE_DIR / checkpoint_file
+        input_format = os.getenv("INPUT_FORMAT", "auto").strip().lower()
+        if input_format not in {"auto", "txt", "csv", "xlsx"}:
+            raise ValueError("INPUT_FORMAT must be auto, txt, csv or xlsx")
+        input_has_header = _env_bool("INPUT_HAS_HEADER", True)
+        resume = _env_bool("RESUME", True)
+        input_column = os.getenv("INPUT_COLUMN", "username").strip()
+        if not input_column:
+            raise ValueError("INPUT_COLUMN must not be empty")
+        return cls(
+            timeout, level, log_file.resolve(), max_bytes, backups,
+            input_file.resolve(), input_format, input_column,
+            os.getenv("INPUT_SHEET", "").strip(), input_has_header,
+            checkpoint_file.resolve(), resume, request_delay, max_retries, retry_backoff,
+        )
 
 
 def load_token(explicit_token: str | None = None) -> str | None:

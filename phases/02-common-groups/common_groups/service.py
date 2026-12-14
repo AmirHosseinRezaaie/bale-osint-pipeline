@@ -13,6 +13,10 @@ GROUPS_SERVICE = "bale.groups.v1.Groups"
 class CommonGroupsError(RuntimeError):
     """A lookup could not be completed reliably."""
 
+    def __init__(self, message: str, code: str = "lookup_failed"):
+        super().__init__(message)
+        self.code = code
+
 
 def normalize_username(value: str) -> str:
     username = (value or "").strip()
@@ -44,9 +48,9 @@ def resolve_user(response: Any, username: str) -> tuple[int, int]:
             matches.append((uid, int(getattr(user, "accessHash", 0) or peers.get(uid, 0))))
     unique = list(dict.fromkeys(matches))
     if not unique:
-        raise CommonGroupsError("No exact profile username match was returned by Bale.")
+        raise CommonGroupsError("No exact profile username match was returned by Bale.", "user_not_found")
     if len(unique) != 1:
-        raise CommonGroupsError("Bale returned multiple exact profile matches.")
+        raise CommonGroupsError("Bale returned multiple exact profile matches.", "ambiguous_user")
     return unique[0]
 
 
@@ -64,8 +68,33 @@ def groups_from_response(mutual_response: Any, details_response: Any) -> list[di
             continue
         seen.add(group_id)
         group = details.get(group_id)
-        groups.append({"group_id": group_id, "title": str(getattr(group, "title", "") or "") if group else ""})
+        nick = _wrapped(getattr(group, "nick", None)).lstrip("@") if group else ""
+        groups.append({
+            "group_id": group_id,
+            "title": str(getattr(group, "title", "") or "") if group else "",
+            "username": nick or None,
+            # Bale's returned nickname is preserved, but no URL is inferred
+            # until the platform's public-link convention is independently verified.
+            "public_link": None,
+            "is_member": _optional_wrapper(getattr(group, "isMember", None)) if group else None,
+            "members_count": _optional_wrapper(getattr(group, "membersCount", None)) if group else None,
+            "group_type": getattr(group, "groupType", None) if group else None,
+            "owner_uid": _optional_wrapper(getattr(group, "ownerUid", None)) if group else None,
+            "is_hidden": _optional_wrapper(getattr(group, "isHidden", None)) if group else None,
+            "can_send_message": _optional_wrapper(getattr(group, "canSendMessage", None)) if group else None,
+            "is_suspended": _optional_wrapper(getattr(group, "isSuspend", None)) if group else None,
+            "discussion_group_enabled": _optional_wrapper(getattr(group, "discussionGroupEnabled", None)) if group else None,
+            "linked_group_id": _optional_wrapper(getattr(group, "linkedGroupPeerId", None)) if group else None,
+            "access_hash": int(getattr(peer, "accessHash", 0) or 0) or None,
+        })
     return groups
+
+
+def _optional_wrapper(value: Any) -> Any:
+    """Return a protobuf wrapper value, preserving absent fields as None."""
+    if value is None:
+        return None
+    return getattr(value, "value", value)
 
 
 async def find_common_groups(client: Any, username: str, timeout: float = 20.0) -> dict[str, Any]:
@@ -77,7 +106,7 @@ async def find_common_groups(client: Any, username: str, timeout: float = 20.0) 
     search.request = username
     found = await client.call(USERS_SERVICE, "SearchContacts", search, timeout=timeout)
     if found is None:
-        raise CommonGroupsError("Bale returned an empty username lookup response.")
+        raise CommonGroupsError("Bale returned an empty username lookup response.", "empty_user_lookup")
 
     profile_response = found
     exact_in_search = any(
@@ -105,7 +134,7 @@ async def find_common_groups(client: Any, username: str, timeout: float = 20.0) 
     mutual_request.peer.accessHash = access_hash
     mutual = await client.call(GROUPS_SERVICE, "GetMutualGroups", mutual_request, timeout=timeout)
     if mutual is None:
-        raise CommonGroupsError("Bale returned an empty mutual-groups response.")
+        raise CommonGroupsError("Bale returned an empty mutual-groups response.", "empty_mutual_groups")
 
     load_request = pb.LoadGroupsRequest()
     for peer in getattr(mutual, "groups", ()) or ():

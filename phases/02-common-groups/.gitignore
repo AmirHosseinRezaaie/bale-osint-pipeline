@@ -19,6 +19,9 @@ __pycache__/
 logs/
 log/
 *.log
+input/*
+!input/README.md
+!input/users.sample.txt
 output/
 outputs/
 *.json
@@ -36,3 +39,7 @@ outputs/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Public structural examples only; real datasets remain ignored.
+!input/users.sample.csv
+!input/users.sample.xlsx

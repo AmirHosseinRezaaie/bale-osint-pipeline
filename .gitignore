@@ -390,3 +390,8 @@ $RECYCLE.BIN/
 !/phases/02-common-groups/common_groups/*.py
 !/phases/02-common-groups/tests/
 !/phases/02-common-groups/tests/*.py
+!/phases/02-common-groups/input/
+!/phases/02-common-groups/input/README.md
+!/phases/02-common-groups/input/users.sample.txt
+!/phases/02-common-groups/input/users.sample.csv
+!/phases/02-common-groups/input/users.sample.xlsx
