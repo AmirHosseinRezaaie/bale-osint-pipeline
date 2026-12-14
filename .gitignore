@@ -395,3 +395,18 @@ $RECYCLE.BIN/
 !/phases/02-common-groups/input/users.sample.txt
 !/phases/02-common-groups/input/users.sample.csv
 !/phases/02-common-groups/input/users.sample.xlsx
+
+# -----------------------------------------------------------------------------
+# 15. PUBLIC PHASE 03 — collection (reviewed source/tests only)
+#     Real Phase 02 exports, collected messages and every credential stay out.
+# -----------------------------------------------------------------------------
+!/phases/03-collection/.gitignore
+!/phases/03-collection/.env.example
+!/phases/03-collection/requirements.txt
+!/phases/03-collection/collection/
+!/phases/03-collection/collection/*.py
+!/phases/03-collection/tests/
+!/phases/03-collection/tests/*.py
+!/phases/03-collection/input/
+!/phases/03-collection/input/README.md
+!/phases/03-collection/input/common_groups.sample.json

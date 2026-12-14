@@ -1,0 +1,84 @@
+{
+  "source_file": "users.sample.csv",
+  "source_format": "csv",
+  "total_successful_users": 2,
+  "total_groups": 3,
+  "results": [
+    {
+      "row_number": 2,
+      "username": "sample_user_01",
+      "result": {
+        "target": "@sample_user_01",
+        "identifier_type": "username",
+        "match_method": "exact_nick",
+        "source": "Bale Groups.GetMutualGroups",
+        "checked_at": "2026-01-01T00:00:00+00:00",
+        "count": 1,
+        "groups": [
+          {
+            "group_id": 123456,
+            "title": "Sample discussion group",
+            "username": "sample_group",
+            "public_link": null,
+            "is_member": true,
+            "members_count": 123,
+            "group_type": 0,
+            "owner_uid": 42,
+            "is_hidden": false,
+            "can_send_message": true,
+            "is_suspended": false,
+            "discussion_group_enabled": false,
+            "linked_group_id": 0,
+            "access_hash": null
+          }
+        ]
+      }
+    },
+    {
+      "row_number": 3,
+      "username": "09121234567",
+      "result": {
+        "target": "@09121234567",
+        "identifier_type": "numeric",
+        "match_method": "numeric_unique_profile",
+        "source": "Bale Groups.GetMutualGroups",
+        "checked_at": "2026-01-01T00:00:00+00:00",
+        "count": 2,
+        "groups": [
+          {
+            "group_id": 654321,
+            "title": "Sample numeric group A",
+            "username": "sample_group_a",
+            "public_link": null,
+            "is_member": true,
+            "members_count": 456,
+            "group_type": 0,
+            "owner_uid": 43,
+            "is_hidden": false,
+            "can_send_message": true,
+            "is_suspended": false,
+            "discussion_group_enabled": false,
+            "linked_group_id": 0,
+            "access_hash": null
+          },
+          {
+            "group_id": 654322,
+            "title": "Sample numeric group B",
+            "username": null,
+            "public_link": null,
+            "is_member": false,
+            "members_count": 789,
+            "group_type": 0,
+            "owner_uid": 44,
+            "is_hidden": false,
+            "can_send_message": false,
+            "is_suspended": false,
+            "discussion_group_enabled": false,
+            "linked_group_id": 0,
+            "access_hash": 111222333
+          }
+        ]
+      }
+    }
+  ]
+}

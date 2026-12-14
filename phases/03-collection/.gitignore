@@ -1,0 +1,41 @@
+# Python virtual environment and local runtime state
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Credentials and local configuration
+.env
+.env.*
+!.env.example
+.bale_token
+.bale_token.*
+*.token
+
+# Logs and collected data
+logs/
+log/
+*.log
+output/
+outputs/
+raw/
+*.jsonl
+*.json
+*.csv
+*.xlsx
+*.db
+*.sqlite*
+*.tmp
+*.bak*
+input/*
+!input/README.md
+!input/common_groups.sample.json
+
+# Local IDE and OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
