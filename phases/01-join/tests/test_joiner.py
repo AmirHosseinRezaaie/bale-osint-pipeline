@@ -9,6 +9,7 @@ from __future__ import annotations
 import sys
 import csv
 import json
+import base64
 import tempfile
 import unittest
 from types import SimpleNamespace
@@ -111,6 +112,44 @@ class FileInputTests(unittest.TestCase):
             source.write_text("@different_group\n", encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "input file changed"):
                 joiner.load_checkpoint(state_path, source, joiner.sha256_file(source))
+
+    def test_checkpoint_is_bound_to_account_identity(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "targets.txt"
+            source.write_text("@example_group\n", encoding="utf-8")
+            state_path = root / "progress.json"
+            state = joiner.load_checkpoint(
+                state_path, source, joiner.sha256_file(source), account_id="account-a"
+            )
+            joiner.save_checkpoint(state_path, state)
+            with self.assertRaisesRegex(ValueError, "different or unidentified Bale account"):
+                joiner.load_checkpoint(
+                    state_path, source, joiner.sha256_file(source), account_id="account-b"
+                )
+
+    def test_account_fingerprint_uses_stable_jwt_subject(self):
+        def token(subject, marker):
+            payload = base64.urlsafe_b64encode(
+                json.dumps({"sub": subject, "marker": marker}).encode()
+            ).decode().rstrip("=")
+            return f"header.{payload}.signature-{marker}"
+
+        self.assertEqual(
+            joiner.account_fingerprint(token("user-123", "one")),
+            joiner.account_fingerprint(token("user-123", "two")),
+        )
+        self.assertNotEqual(
+            joiner.account_fingerprint(token("user-123", "one")),
+            joiner.account_fingerprint(token("user-456", "one")),
+        )
+
+    def test_retry_after_hint_is_extracted(self):
+        error = RuntimeError("429 rate limit; retry after 27 seconds")
+        self.assertEqual(joiner.retry_after_seconds(error), 27.0)
+        self.assertEqual(joiner.rate_limit_wait(1, 27.0), 37.0)
+        self.assertEqual(joiner.rate_limit_wait(1), 10)
+        self.assertEqual(joiner.rate_limit_wait(2), 20)
 
     def test_invite_target_is_redacted_in_logs_and_state_labels(self):
         target = joiner.parse_target("https://ble.ir/join/SuperSecretInviteToken")
@@ -264,6 +303,48 @@ class RateLimitedBale(FakeBale):
         return await super().call(service, method, request, timeout)
 
 
+class RateLimitedOnceBale(FakeBale):
+    def __init__(self):
+        super().__init__()
+        self.rate_limit_once = True
+
+    async def call(self, service, method, request, timeout=10.0):
+        if method == "SearchContacts" and self.rate_limit_once:
+            self.rate_limit_once = False
+            raise RuntimeError("429 rate limit")
+        return await super().call(service, method, request, timeout)
+
+
+class ConnectFailsOnceBale(FakeBale):
+    def __init__(self):
+        super().__init__()
+        self.connect_attempts = 0
+
+    async def connect(self):
+        self.connect_attempts += 1
+        if self.connect_attempts == 1:
+            raise OSError("temporary network outage")
+
+
+class OneTargetRpcFailsBale(FakeBale):
+    async def call(self, service, method, request, timeout=10.0):
+        if method == "SearchContacts" and str(request.request) == "broken_group":
+            return pb.SearchContactsResponse()
+        return await super().call(service, method, request, timeout)
+
+
+class TransientRpcFailsOnceBale(FakeBale):
+    def __init__(self):
+        super().__init__()
+        self.fail_once = True
+
+    async def call(self, service, method, request, timeout=10.0):
+        if method == "SearchContacts" and self.fail_once:
+            self.fail_once = False
+            raise OSError("temporary network outage")
+        return await super().call(service, method, request, timeout)
+
+
 class JoinRateLimitedBale(FakeBale):
     async def call(self, service, method, request, timeout=10.0):
         if method == "JoinPublicGroup":
@@ -367,7 +448,7 @@ class JoinFlowTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(result["status"], "RATE_LIMITED")
         self.assertEqual(client.join_public_calls, 0)
-        self.assertIn("wait and retry later", result["detail"])
+        self.assertIn("pause before retrying", result["detail"])
 
     async def test_join_rate_limit_is_not_swallowed_by_membership_verification(self):
         client = JoinRateLimitedBale()
@@ -387,6 +468,104 @@ class JoinFlowTests(unittest.IsolatedAsyncioTestCase):
 
 
 class BatchResumeTests(unittest.IsolatedAsyncioTestCase):
+    async def test_terminal_target_error_does_not_stop_later_targets(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "targets.txt"
+            source.write_text("@broken_group\n@example_group\n", encoding="utf-8")
+            entries = joiner.load_input_targets(source)
+            args = SimpleNamespace(
+                timeout=1, attempts=1, dry_run=False, input_file=None, delay=0,
+                state_file=str(root / "progress.json"), json_out=str(root / "summary.json"),
+            )
+            client = OneTargetRpcFailsBale()
+            with mock.patch("bale.BaleClient", return_value=client), \
+                 mock.patch.object(joiner, "append_jsonl", lambda *args, **kwargs: None):
+                summary = await joiner.run(args, "unused-token", entries)
+
+            self.assertEqual(summary["counts"], {"UNCERTAIN": 1, "JOINED": 1})
+            self.assertEqual(client.join_public_calls, 1)
+
+    async def test_batch_reconnects_after_transient_rpc_failure(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "targets.txt"
+            source.write_text("@example_group\n", encoding="utf-8")
+            entries = joiner.load_input_targets(source)
+            args = SimpleNamespace(
+                timeout=1, attempts=1, dry_run=False, input_file=None, delay=0,
+                state_file=str(root / "progress.json"), json_out=str(root / "summary.json"),
+            )
+            client = TransientRpcFailsOnceBale()
+            sleeps = []
+
+            async def fake_sleep(seconds):
+                sleeps.append(seconds)
+
+            with mock.patch("bale.BaleClient", return_value=client), \
+                 mock.patch.object(joiner, "append_jsonl", lambda *args, **kwargs: None), \
+                 mock.patch.object(joiner.asyncio, "sleep", side_effect=fake_sleep):
+                summary = await joiner.run(args, "unused-token", entries)
+
+            self.assertEqual(summary["counts"], {"JOINED": 1})
+            self.assertEqual(sleeps, [5])
+
+    async def test_batch_retries_transient_connection_failure(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "targets.txt"
+            source.write_text("@example_group\n", encoding="utf-8")
+            entries = joiner.load_input_targets(source)
+            args = SimpleNamespace(
+                timeout=1, attempts=1, dry_run=False, input_file=None, delay=0,
+                state_file=str(root / "progress.json"), json_out=str(root / "summary.json"),
+            )
+            client = ConnectFailsOnceBale()
+            sleeps = []
+
+            async def fake_sleep(seconds):
+                sleeps.append(seconds)
+
+            with mock.patch("bale.BaleClient", return_value=client), \
+                 mock.patch.object(joiner, "append_jsonl", lambda *args, **kwargs: None), \
+                 mock.patch.object(joiner.asyncio, "sleep", side_effect=fake_sleep):
+                summary = await joiner.run(args, "unused-token", entries)
+
+            self.assertEqual(summary["counts"], {"JOINED": 1})
+            self.assertEqual(client.connect_attempts, 2)
+            self.assertEqual(sleeps, [10])
+
+    async def test_batch_waits_and_retries_rate_limited_target(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "targets.txt"
+            source.write_text("@example_group\n", encoding="utf-8")
+            state_path = root / "progress.json"
+            entries = joiner.load_input_targets(source)
+            checkpoint = joiner.load_checkpoint(
+                state_path, source, joiner.sha256_file(source), account_id="account-a"
+            )
+            args = SimpleNamespace(
+                timeout=1, attempts=1, dry_run=False, input_file=str(source), delay=0,
+                state_file=str(state_path), json_out=str(root / "summary.json"),
+            )
+            client = RateLimitedOnceBale()
+            sleeps = []
+
+            async def fake_sleep(seconds):
+                sleeps.append(seconds)
+
+            with mock.patch("bale.BaleClient", return_value=client), \
+                 mock.patch.object(joiner, "append_jsonl", lambda *args, **kwargs: None), \
+                 mock.patch.object(joiner, "LOG_DIR", root / "logs"), \
+                 mock.patch.object(joiner.asyncio, "sleep", side_effect=fake_sleep):
+                summary = await joiner.run(args, "unused-token", entries, checkpoint)
+
+            self.assertEqual(summary["counts"], {"JOINED": 1})
+            self.assertEqual(sleeps, [10])
+            self.assertEqual(client.join_public_calls, 1)
+            self.assertEqual(checkpoint["rate_limit_attempts"], {})
+
     async def test_file_run_persists_join_and_skips_it_on_resume(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

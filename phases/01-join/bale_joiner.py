@@ -70,6 +70,11 @@ BALE_HOSTS = {
 USERNAME_RE = re.compile(r"^[A-Za-z0-9_]{3,64}$")
 INVITE_TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{6,256}$")
 FLOOD_RE = re.compile(r"flood|rate[\s_-]?limit|too[\s_-]?many|\b429\b|slow[\s_-]?down", re.I)
+TRANSIENT_RE = re.compile(
+    r"unavailable|deadline exceeded|temporarily unavailable|connection (?:reset|closed|aborted|refused)|"
+    r"network is unreachable|transport is closing|socket|\beof\b|try again",
+    re.I,
+)
 AUTH_RE = re.compile(
     r"unauthori[sz]ed|unauthenticated|invalid[\s_-]?token|token[\s_-]?(?:expired|invalid)|\b401\b",
     re.I,
@@ -87,6 +92,10 @@ class AuthError(JoinerError):
     """The session token was rejected or expired."""
 
 
+class TransportError(JoinerError):
+    """A transient RPC/connection failure that should be retried by the queue."""
+
+
 class TargetError(JoinerError):
     """The target could not be resolved to a verified destination."""
 
@@ -96,7 +105,11 @@ class ResolutionUncertainError(TargetError):
 
 
 class RateLimitError(JoinerError):
-    """Bale asked the client to slow down; the current run must stop."""
+    """Bale asked the client to slow down."""
+
+    def __init__(self, message: str, retry_after: Optional[float] = None) -> None:
+        super().__init__(message)
+        self.retry_after = retry_after
 
 
 # --------------------------------------------------------------------------- targets
@@ -431,7 +444,10 @@ def target_fingerprint(target: Target) -> str:
     return hashlib.sha256(f"{target.kind}:{target.value}".encode("utf-8")).hexdigest()
 
 
-def load_checkpoint(path: Path, source: Path, source_hash: str, reset: bool = False) -> dict:
+def load_checkpoint(
+    path: Path, source: Path, source_hash: str, reset: bool = False,
+    account_id: Optional[str] = None,
+) -> dict:
     if reset and path.exists():
         path.unlink()
     if path.exists():
@@ -440,14 +456,18 @@ def load_checkpoint(path: Path, source: Path, source_hash: str, reset: bool = Fa
             raise ValueError("checkpoint file has an invalid structure; use --reset-state to start over")
         if state.get("source_sha256") != source_hash:
             raise ValueError("input file changed since the checkpoint was created; use --reset-state to start over")
+        if account_id is not None and state.get("account_fingerprint") != account_id:
+            raise ValueError("checkpoint belongs to a different or unidentified Bale account; use --reset-state to start over")
         return state
     return {
-        "schema": 1,
+        "schema": 2,
         "source_file": source.name,
         "source_sha256": source_hash,
+        "account_fingerprint": account_id,
         "created_at": now_iso(),
         "updated_at": now_iso(),
         "processed": {},
+        "rate_limit_attempts": {},
     }
 
 
@@ -495,6 +515,46 @@ def jwt_expiry(token: str) -> Optional[float]:
         return float(exp) if exp is not None else None
     except Exception:  # noqa: BLE001 - malformed token is handled by the server
         return None
+
+
+def account_fingerprint(token: str) -> str:
+    """Stable checkpoint scope; prefer an account claim, never store the token."""
+    try:
+        payload = token.split(".")[1]
+        payload += "=" * (-len(payload) % 4)
+        claims = json.loads(base64.urlsafe_b64decode(payload))
+        for key in ("sub", "user_id", "userId", "uid", "account_id", "accountId"):
+            value = claims.get(key)
+            if value is not None and str(value).strip():
+                return hashlib.sha256(f"bale-account:{value}".encode("utf-8")).hexdigest()
+    except Exception:  # noqa: BLE001 - opaque/non-JWT tokens use a token fingerprint
+        pass
+    return hashlib.sha256(f"bale-token:{token}".encode("utf-8")).hexdigest()
+
+
+def retry_after_seconds(error: BaseException) -> Optional[float]:
+    """Extract a server retry hint when the SDK exposes one."""
+    for name in ("retry_after", "retry_after_seconds", "retryAfter"):
+        value = getattr(error, name, None)
+        try:
+            if value is not None and float(value) >= 0:
+                return float(value)
+        except (TypeError, ValueError):
+            continue
+    match = re.search(r"(?:retry[-_ ]?after|retry in|flood wait)\D{0,16}(\d+(?:\.\d+)?)", str(error), re.I)
+    return float(match.group(1)) if match else None
+
+
+def rate_limit_wait(attempt: int, server_wait: Optional[float] = None) -> float:
+    if server_wait is not None:
+        return max(10.0, float(server_wait)) + 10.0
+    return min(10 * (2 ** min(max(0, attempt - 1), 7)), 900)
+
+
+def is_transient_error(error: BaseException) -> bool:
+    return isinstance(error, (asyncio.TimeoutError, TimeoutError, OSError)) or bool(
+        TRANSIENT_RE.search(str(error))
+    )
 
 
 def _opt_value(message: Any, field: str):
@@ -581,9 +641,10 @@ class Joiner:
                         "Bale rejected the session token. Run with --login to get a fresh token."
                     ) from exc
                 if FLOOD_RE.search(text):
-                    log.error("RPC %s.%s was rate-limited; stopping this run", service, method)
+                    log.warning("RPC %s.%s was rate-limited; respecting server cooldown", service, method)
                     raise RateLimitError(
-                        "Bale returned a rate-limit response. The run stopped; wait and retry later."
+                        "Bale returned a rate-limit response; the queue will pause before retrying.",
+                        retry_after=retry_after_seconds(exc),
                     ) from exc
                 else:
                     last_error = exc
@@ -596,7 +657,8 @@ class Joiner:
         error_detail = type(last_error).__name__ if last_error else "unknown"
         if method not in {"JoinGroup", "GetGroupPreview"}:
             error_detail += f": {last_error}"
-        raise JoinerError(f"{service}.{method} failed after {self.attempts} attempt(s): {error_detail}")
+        error_type = TransportError if last_error and is_transient_error(last_error) else JoinerError
+        raise error_type(f"{service}.{method} failed after {self.attempts} attempt(s): {error_detail}")
 
     # ------------------------------------------------------------------ resolve
     async def _search_contacts(self, username: str) -> tuple[list[dict], bool]:
@@ -649,6 +711,8 @@ class Joiner:
             except AuthError:
                 raise
             except RateLimitError:
+                raise
+            except TransportError:
                 raise
             except JoinerError as exc:
                 log.debug("GetFullGroup(%s, hash=%s) failed: %s", gid, access_hash, exc)
@@ -724,6 +788,8 @@ class Joiner:
             raise
         except RateLimitError:
             raise
+        except TransportError:
+            raise
         except JoinerError as exc:
             log.warning("join RPC failed (%s); verifying membership anyway", exc)
 
@@ -739,6 +805,8 @@ class Joiner:
         except AuthError:
             raise
         except RateLimitError:
+            raise
+        except TransportError:
             raise
         except JoinerError as exc:
             log.warning("invite membership check failed (%s); invite details redacted", type(exc).__name__)
@@ -764,6 +832,8 @@ class Joiner:
             raise
         except RateLimitError:
             raise
+        except TransportError:
+            raise
         except JoinerError as exc:
             log.warning("invite join RPC failed (%s); verifying membership anyway", type(exc).__name__)
 
@@ -778,6 +848,8 @@ class Joiner:
         detail: str,
         destination: Optional[Destination] = None,
         elapsed: float = 0.0,
+        retry_after: Optional[float] = None,
+        retryable: bool = False,
     ) -> dict:
         record = {
             "time": now_iso(),
@@ -798,6 +870,10 @@ class Joiner:
                     "via": destination.via,
                 }
             )
+        if retry_after is not None:
+            record["retry_after_s"] = max(0.0, float(retry_after))
+        if retryable:
+            record["retryable"] = True
         append_jsonl(RESULTS_FILE, record)
         log.info(
             "RESULT %-40s %-18s %s%s",
@@ -819,7 +895,12 @@ class Joiner:
         except AuthError as exc:
             return self._result(target, "AUTH_ERROR", str(exc), elapsed=time.monotonic() - started)
         except RateLimitError as exc:
-            return self._result(target, "RATE_LIMITED", str(exc), elapsed=time.monotonic() - started)
+            return self._result(
+                target, "RATE_LIMITED", str(exc), elapsed=time.monotonic() - started,
+                retry_after=exc.retry_after,
+            )
+        except TransportError as exc:
+            return self._result(target, "ERROR", str(exc), elapsed=time.monotonic() - started, retryable=True)
         except JoinerError as exc:
             return self._result(target, "ERROR", str(exc), elapsed=time.monotonic() - started)
 
@@ -853,7 +934,15 @@ class Joiner:
             if isinstance(exc, AuthError):
                 return self._result(target, "AUTH_ERROR", str(exc), destination, time.monotonic() - started)
             if isinstance(exc, RateLimitError):
-                return self._result(target, "RATE_LIMITED", str(exc), destination, time.monotonic() - started)
+                return self._result(
+                    target, "RATE_LIMITED", str(exc), destination, time.monotonic() - started,
+                    retry_after=exc.retry_after,
+                )
+            if isinstance(exc, TransportError):
+                return self._result(
+                    target, "ERROR", str(exc), destination, time.monotonic() - started,
+                    retryable=True,
+                )
             return self._result(target, "ERROR", str(exc), destination, time.monotonic() - started)
 
         elapsed = time.monotonic() - started
@@ -954,9 +1043,24 @@ async def run(
     try:
         if valid_entries:
             client = BaleClient(token)
-            log.info("connecting to Bale ...")
-            await client.connect()
-            log.info("connected")
+            connection_attempt = 0
+            while True:
+                try:
+                    log.info("connecting to Bale ...")
+                    await client.connect()
+                    log.info("connected")
+                    break
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:  # noqa: BLE001 - transient startup/network failures
+                    if AUTH_RE.search(str(exc)):
+                        raise AuthError("Bale rejected the session token. Run with --login.") from exc
+                    if not is_transient_error(exc):
+                        raise
+                    connection_attempt += 1
+                    wait = min(10 * (2 ** min(connection_attempt - 1, 5)), 300)
+                    log.warning("Bale connection failed (%s); retrying in %ss", type(exc).__name__, wait)
+                    await asyncio.sleep(wait)
             joiner = Joiner(
                 client,
                 timeout=args.timeout,
@@ -1000,20 +1104,97 @@ async def run(
                 await asyncio.sleep(args.delay)
             assert joiner is not None
             log.info("TARGET row=%s %s", entry.row, safe_target_label(target))
-            record = await joiner.join_target(target)
-            record["row"] = entry.row
+            rate_limit_attempt = int((checkpoint or {}).get("rate_limit_attempts", {}).get(fingerprint, 0))
+            transport_attempt = int((checkpoint or {}).get("transport_retry_attempts", {}).get(fingerprint, 0))
+            while True:
+                try:
+                    record = await joiner.join_target(target)
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:  # noqa: BLE001 - isolate unexpected target failures
+                    detail = str(exc)
+                    if target.kind == "invite":
+                        detail = detail.replace(target.value, "[redacted invite]")
+                    record = joiner._result(target, "ERROR", f"unexpected {type(exc).__name__}: {detail}")
+                record["row"] = entry.row
+                if record.get("status") == "RATE_LIMITED":
+                    rate_limit_attempt += 1
+                    server_wait = record.get("retry_after_s")
+                    wait = rate_limit_wait(rate_limit_attempt, server_wait)
+                    log.warning(
+                        "RATE_LIMITED row=%s; pausing %.1fs (attempt %d), then rechecking membership and retrying",
+                        entry.row, wait, rate_limit_attempt,
+                    )
+                    if checkpoint is not None:
+                        checkpoint.setdefault("processed", {})[fingerprint] = record
+                        checkpoint.setdefault("rate_limit_attempts", {})[fingerprint] = rate_limit_attempt
+                        save_checkpoint(Path(args.state_file), checkpoint)
+                    await asyncio.sleep(wait)
+                    continue
+                if record.get("retryable"):
+                    transport_attempt += 1
+                    wait = min(5 * (2 ** min(transport_attempt - 1, 6)), 300)
+                    log.warning(
+                        "temporary RPC failure for row=%s; reconnecting and retrying in %ss (attempt %d)",
+                        entry.row, wait, transport_attempt,
+                    )
+                    if checkpoint is not None:
+                        checkpoint.setdefault("processed", {})[fingerprint] = record
+                        checkpoint.setdefault("transport_retry_attempts", {})[fingerprint] = transport_attempt
+                        save_checkpoint(Path(args.state_file), checkpoint)
+                    await asyncio.sleep(wait)
+                    try:
+                        await client.close()
+                    except Exception:  # noqa: BLE001 - reconnect proceeds regardless
+                        pass
+                    reconnect_attempt = 0
+                    reconnect_failed = False
+                    while True:
+                        client = BaleClient(token)
+                        try:
+                            await client.connect()
+                            log.info("Bale connection restored")
+                            break
+                        except asyncio.CancelledError:
+                            raise
+                        except Exception as exc:  # noqa: BLE001 - keep recovering transient outages
+                            if AUTH_RE.search(str(exc)):
+                                record = joiner._result(
+                                    target, "AUTH_ERROR", "Bale rejected the session token. Run with --login."
+                                )
+                                reconnect_failed = True
+                                break
+                            if not is_transient_error(exc):
+                                record = joiner._result(
+                                    target, "ERROR", f"reconnect failed: {type(exc).__name__}"
+                                )
+                                reconnect_failed = True
+                                break
+                            reconnect_attempt += 1
+                            reconnect_wait = min(10 * (2 ** min(reconnect_attempt - 1, 5)), 300)
+                            log.warning("reconnect failed (%s); retrying in %ss", type(exc).__name__, reconnect_wait)
+                            await asyncio.sleep(reconnect_wait)
+                    if reconnect_failed:
+                        if record.get("status") == "ERROR":
+                            stop_reason = "connection_failed"
+                        break
+                    joiner.client = client
+                    continue
+                break
+
             results.append(record)
             attempted += 1
             if checkpoint is not None:
                 checkpoint.setdefault("processed", {})[fingerprint] = record
+                checkpoint.setdefault("rate_limit_attempts", {}).pop(fingerprint, None)
+                checkpoint.setdefault("transport_retry_attempts", {}).pop(fingerprint, None)
                 save_checkpoint(Path(args.state_file), checkpoint)
-            if record.get("status") == "RATE_LIMITED":
-                stop_reason = "rate_limited"
-                log.error("stopping queue after Bale rate limit; remaining targets stay pending")
-                break
             if record.get("status") == "AUTH_ERROR":
                 stop_reason = "authentication_failed"
                 log.error("stopping queue because Bale rejected the session token")
+                break
+            if stop_reason == "connection_failed":
+                log.error("stopping queue because the connection could not be restored")
                 break
     finally:
         if client is not None:
@@ -1160,15 +1341,6 @@ def main(argv: Optional[list[str]] = None) -> int:
                 if entry.error:
                     log.error("INPUT row=%s INVALID_INPUT %s", entry.row, entry.error)
             return 0 if invalid == 0 else 1
-        try:
-            state_path = Path(args.state_file)
-            if not state_path.is_absolute():
-                state_path = BASE_DIR / state_path
-            args.state_file = str(state_path)
-            checkpoint = load_checkpoint(state_path, input_path, sha256_file(input_path), reset=args.reset_state)
-        except (OSError, ValueError, json.JSONDecodeError) as exc:
-            log.error("could not load checkpoint: %s", exc)
-            return 2
     else:
         parser.error("provide positional targets or set INPUT_FILE in .env")
 
@@ -1200,6 +1372,20 @@ def main(argv: Optional[list[str]] = None) -> int:
     if not token:
         log.error("no Bale token found. Run: python bale_joiner.py --login")
         return 2
+
+    if input_path is not None:
+        try:
+            state_path = Path(args.state_file)
+            if not state_path.is_absolute():
+                state_path = BASE_DIR / state_path
+            args.state_file = str(state_path)
+            checkpoint = load_checkpoint(
+                state_path, input_path, sha256_file(input_path), reset=args.reset_state,
+                account_id=account_fingerprint(token),
+            )
+        except (OSError, ValueError, json.JSONDecodeError) as exc:
+            log.error("could not load checkpoint: %s", exc)
+            return 2
 
     log.info("targets loaded: %d (%d invalid)", len(entries), sum(entry.target is None for entry in entries))
     try:
