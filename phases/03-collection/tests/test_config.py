@@ -27,6 +27,7 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(Settings().checkpoint_file.parent, OUTPUT_DIR)
         self.assertEqual(Settings().output_dir, OUTPUT_DIR)
         self.assertEqual(Settings().raw_dir, OUTPUT_DIR / "raw")
+        self.assertEqual(Settings().page_size, 40)
 
     def test_default_input_points_at_the_phase_two_export(self):
         self.assertEqual(Settings().input_file, DEFAULT_INPUT_FILE)
@@ -66,13 +67,19 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(settings.raw_dir, (BASE_DIR / "out/raw").resolve())
         self.assertEqual(settings.log_file, (BASE_DIR / "logs/l.log").resolve())
 
+    def test_legacy_page_size_is_capped_at_bale_history_limit(self):
+        with patch.dict(os.environ, {"PAGE_SIZE": "100"}, clear=True), \
+                patch("collection.config.load_dotenv"):
+            settings = Settings.from_environment()
+        self.assertEqual(settings.page_size, 40)
+
     def test_invalid_settings_are_rejected(self):
         cases = [
             ("RPC_TIMEOUT", "0"),
             ("PAGE_SIZE", "0"),
             ("PAGE_SIZE", "501"),
             ("PAGE_SIZE", "abc"),
-            ("MAX_PAGES", "0"),
+            ("MAX_PAGES", "-1"),
             ("MAX_MESSAGES", "-1"),
             ("MAX_RETRIES", "-1"),
             ("REQUEST_DELAY_SECONDS", "-1"),
@@ -111,6 +118,13 @@ class ConfigTests(unittest.TestCase):
         with patch.dict(os.environ, env, clear=True), patch("collection.config.load_dotenv"):
             with self.assertRaises(ValueError):
                 Settings.from_environment()
+
+    def test_defaults_use_the_fast_search_strategy(self):
+        settings = Settings()
+        self.assertEqual(settings.method, "search")
+        self.assertEqual(settings.page_size, 40)
+        self.assertEqual(settings.max_pages, 0)
+        self.assertEqual(settings.request_delay, 0.0)
 
     def test_token_is_saved_and_loaded_for_this_phase_only(self):
         with tempfile.TemporaryDirectory() as directory:

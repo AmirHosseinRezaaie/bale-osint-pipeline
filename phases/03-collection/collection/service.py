@@ -2,8 +2,9 @@
 
 Two read-only strategies are implemented:
 
-* ``search`` — the same flow the Bale web UI uses (open a group, search, pick
-  the person). It is targeted, so it is the default.
+* ``search`` — uses Bale's SearchMessages RPC. A plain ``searchSender`` filter
+  returns nothing; the working shape is an ``orQuery`` holding this sender and
+  this conversation, which Bale resolves as "messages from that person here".
 * ``history`` — page through the group history and keep only the target's
   messages. Slower, but independent of the search index.
 
@@ -15,6 +16,8 @@ import re
 import unicodedata
 from dataclasses import dataclass
 from typing import Any
+
+from .config import MAX_HISTORY_PAGE_SIZE
 
 USERNAME_RE = re.compile(r"^[A-Za-z0-9_]{3,64}$")
 USERS_SERVICE = "bale.users.v1.Users"
@@ -423,16 +426,149 @@ class Page:
 
 
 def _build_query(group_id: int, group_access_hash: int, sender_uid: int) -> Any:
-    """Build the search filter: this group + this sender, no text query."""
+    """Build the verified search filter for one sender inside one conversation.
+
+    A flat ``searchSender`` condition returns zero results on Bale, while an
+    ``orQuery`` that carries the sender and the conversation together is
+    resolved as "this person's messages in this chat" (verified against live
+    data). Keep this structure: it is the only working shape found.
+    """
     from bale import bale_pb2 as pb
 
     query = pb.AndQuery()
-    peer = query.searchPeerCondition.peer
+    sender = query.searchOrCondition.orQuery.add()
+    sender.searchSender.userId = int(sender_uid)
+    conversation = query.searchOrCondition.orQuery.add()
+    peer = conversation.searchPeerCondition.peer
     peer.type = PEER_CHANNEL
     peer.id = int(group_id)
     peer.accessHash = int(group_access_hash or 0) or 1
-    query.searchSender.userId = int(sender_uid)
     return query
+
+
+def _build_search_probe_queries(
+    group_id: int, group_access_hash: int, sender_uid: int,
+    probe_text: str | None = None,
+) -> list[tuple[str, Any]]:
+    """Build read-only query variants to identify Bale's effective scope filter."""
+    from bale import bale_pb2 as pb
+
+    variants: list[tuple[str, Any]] = []
+    # The only sender filter that works: sender + conversation inside orQuery.
+    variants.append(("or_sender_peer", _build_query(group_id, group_access_hash, sender_uid)))
+
+    sender_only = pb.AndQuery()
+    sender_only.searchSender.userId = int(sender_uid)
+    variants.append(("sender_only", sender_only))
+
+    peer_only = pb.AndQuery()
+    peer = peer_only.searchPeerCondition.peer
+    peer.type = PEER_CHANNEL
+    peer.id = int(group_id)
+    peer.accessHash = int(group_access_hash or 0) or 1
+    variants.append(("peer_only", peer_only))
+
+    sender_peer = _build_query(group_id, group_access_hash, sender_uid)
+    variants.append(("sender_plus_peer", sender_peer))
+
+    for scope in (1, 2):
+        scoped_peer_only = pb.AndQuery()
+        scoped_peer = scoped_peer_only.searchPeerCondition.peer
+        scoped_peer.type = PEER_CHANNEL
+        scoped_peer.id = int(group_id)
+        scoped_peer.accessHash = int(group_access_hash or 0) or 1
+        scoped_peer_only.searchScopeCondition.scope = scope
+        variants.append((f"peer_scope_{scope}", scoped_peer_only))
+
+        scoped = pb.AndQuery()
+        scoped.searchSender.userId = int(sender_uid)
+        scoped.searchScopeCondition.scope = scope
+        variants.append((f"sender_plus_scope_{scope}", scoped))
+
+        scoped_peer = _build_query(group_id, group_access_hash, sender_uid)
+        scoped_peer.searchScopeCondition.scope = scope
+        variants.append((f"sender_peer_scope_{scope}", scoped_peer))
+
+    if probe_text and probe_text.strip():
+        text_only = pb.AndQuery()
+        text_only.searchPieceText.query = probe_text.strip().encode("utf-8")
+        variants.append(("text_only", text_only))
+
+        text_peer = pb.AndQuery()
+        text_peer.searchPieceText.query = probe_text.strip().encode("utf-8")
+        text_peer.searchPeerCondition.peer.type = PEER_CHANNEL
+        text_peer.searchPeerCondition.peer.id = int(group_id)
+        text_peer.searchPeerCondition.peer.accessHash = int(group_access_hash or 0) or 1
+        variants.append(("text_plus_peer", text_peer))
+
+        sender_text = pb.AndQuery()
+        sender_text.searchSender.userId = int(sender_uid)
+        sender_text.searchPieceText.query = probe_text.strip().encode("utf-8")
+        variants.append(("sender_plus_text", sender_text))
+
+        sender_text_peer = _build_query(group_id, group_access_hash, sender_uid)
+        sender_text_peer.searchPieceText.query = probe_text.strip().encode("utf-8")
+        variants.append(("sender_text_plus_peer", sender_text_peer))
+
+    return variants
+
+
+async def diagnose_search(
+    client: Any,
+    *,
+    group_id: int,
+    group_access_hash: int,
+    sender_uid: int,
+    probe_text: str | None = None,
+    timeout: float = 20.0,
+) -> list[dict[str, int | str | bool]]:
+    """Compare search-filter variants without exposing message contents or IDs."""
+    from bale import bale_pb2 as pb
+
+    diagnostics: list[dict[str, int | str | bool]] = []
+    for name, query in _build_search_probe_queries(
+        group_id, group_access_hash, sender_uid, probe_text,
+    ):
+        request = pb.SearchMessagesRequest()
+        request.query.CopyFrom(query)
+        response = await client.call(
+            SEARCH_SERVICE, "SearchMessages", request, timeout=timeout,
+        )
+        hits = list(getattr(response, "searchResults", ()) or ()) if response is not None else []
+        sender_matches = 0
+        group_matches = 0
+        for item in hits:
+            if not _has(item, "result"):
+                continue
+            result = item.result
+            sender_matches += int(int(getattr(result, "senderId", 0) or 0) == int(sender_uid))
+            peer = getattr(result, "peer", None)
+            same_group = (
+                peer is not None
+                and int(getattr(peer, "type", 0) or 0) == PEER_CHANNEL
+                and int(getattr(peer, "id", 0) or 0) == int(group_id)
+            )
+            group_matches += int(same_group)
+        diagnostics.append({
+            "variant": name,
+            "raw": len(hits),
+            "reported_total": int(getattr(response, "resultCount", 0) or 0) if response is not None else 0,
+            "sender_matches": sender_matches,
+            "group_matches": group_matches,
+            "sender_and_group_matches": sum(
+                1 for item in hits
+                if _has(item, "result")
+                and int(getattr(item.result, "senderId", 0) or 0) == int(sender_uid)
+                and int(getattr(getattr(item.result, "peer", None), "type", 0) or 0) == PEER_CHANNEL
+                and int(getattr(getattr(item.result, "peer", None), "id", 0) or 0) == int(group_id)
+            ),
+            "has_cursor": bool(
+                response is not None
+                and _has(response, "loadMoreState")
+                and getattr(response.loadMoreState, "value", b"")
+            ),
+        })
+    return diagnostics
 
 
 def message_from_search(hit: Any, group_id: int) -> dict[str, Any]:
@@ -489,8 +625,18 @@ async def search_page(
         if not _has(hit, "result"):
             skipped += 1
             continue
-        message = message_from_search(hit.result, group_id)
-        if message["rid"] <= 0 or message["sender_id"] != int(sender_uid):
+        result = hit.result
+        message = message_from_search(result, group_id)
+        result_peer = getattr(result, "peer", None)
+        same_group = (
+            result_peer is not None
+            and int(getattr(result_peer, "type", 0) or 0) == PEER_CHANNEL
+            and int(getattr(result_peer, "id", 0) or 0) == int(group_id)
+        )
+        # Bale rids are signed int64 and are frequently negative once the high
+        # bit is set; only a missing (0) rid is invalid. Rejecting negatives
+        # silently dropped about half of the target's messages.
+        if not message["rid"] or message["sender_id"] != int(sender_uid) or not same_group:
             skipped += 1
             continue
         messages.append(message)
@@ -510,7 +656,7 @@ async def search_page(
 
 
 # --------------------------------------------------------------------------- #
-# History fallback strategy
+# History strategy
 # --------------------------------------------------------------------------- #
 
 def message_from_history(entry: Any, group_id: int) -> dict[str, Any]:
@@ -557,7 +703,7 @@ async def history_page(
     peer.accessHash = int(group_access_hash or 0) or 1
     request.date = current_date
     request.loadMode = HISTORY_LOAD_MODE
-    request.limit = max(1, int(limit))
+    request.limit = min(MAX_HISTORY_PAGE_SIZE, max(1, int(limit)))
 
     response = await client.call(MESSAGING_SERVICE, "LoadHistory", request, timeout=timeout)
     if response is None:
@@ -571,7 +717,7 @@ async def history_page(
         if since_date and message["date"] and message["date"] < int(since_date):
             skipped += 1
             continue
-        if message["rid"] <= 0 or message["sender_id"] != int(sender_uid):
+        if not message["rid"] or message["sender_id"] != int(sender_uid):
             skipped += 1
             continue
         messages.append(message)

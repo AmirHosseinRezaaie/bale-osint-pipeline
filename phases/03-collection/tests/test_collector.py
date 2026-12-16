@@ -278,27 +278,37 @@ class CollectorTests(unittest.TestCase):
         self.assertEqual(self.calls["resolve"], 1)
         self.assertEqual(self.checkpoint.target(TARGET)["uid"], UID)
 
-    def test_experimental_search_falls_back_to_history(self):
+    def test_empty_search_result_completes_with_zero_messages(self):
         source = self.source.restrict_to({1})
         self.checkpoint = Checkpoint.open(self.checkpoint_path, source, TARGET, resume=False)
         settings = replace(self.settings, method="search")
 
-        async def fake_history(client, *, group_id, group_access_hash, sender_uid,
-                               before_date=None, limit=50, timeout=20.0, since_date=0):
-            return Page(messages=[_message(2, 20)], before_date=None, raw_entries=100, skipped=99)
-
         summary = self._collect(
             self._paged({None: self._page([])}),
             settings=settings,
-            history=fake_history,
         )
 
-        self.assertEqual(summary["messages"], 1)
+        self.assertEqual(summary["messages"], 0)
         record = self.checkpoint.group(TARGET, 1)
         self.assertEqual(
             (record["status"], record["method_used"], record["scanned"]),
-            ("success", "history", 100),
+            ("success", "search", 0),
         )
+
+    def test_zero_max_pages_means_unlimited(self):
+        source = self.source.restrict_to({1})
+        self.checkpoint = Checkpoint.open(self.checkpoint_path, source, TARGET, resume=False)
+        settings = replace(self.settings, max_pages=0)
+        pages = {
+            None: self._page([_message(1, 10)], next_state=b"p2"),
+            b"p2": self._page([_message(2, 20)], next_state=b"p3"),
+            b"p3": self._page([_message(3, 30)]),
+        }
+        summary = self._collect(self._paged(pages), settings=settings)
+        record = self.checkpoint.group(TARGET, 1)
+        self.assertEqual((record["status"], record["pages"], record["truncated"]),
+                         ("success", 3, False))
+        self.assertEqual((summary["messages"], summary["truncated"]), (3, 0))
 
 
 if __name__ == "__main__":

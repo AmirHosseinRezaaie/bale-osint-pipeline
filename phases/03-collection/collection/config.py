@@ -19,6 +19,7 @@ RAW_DIR = OUTPUT_DIR / "raw"
 DEFAULT_INPUT_FILE = BASE_DIR.parent / "02-common-groups" / "output" / "common_groups.json"
 
 COLLECTION_METHODS = ("search", "history")
+MAX_HISTORY_PAGE_SIZE = 40
 LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
 
 
@@ -89,15 +90,16 @@ class Settings:
     checkpoint_file: Path = OUTPUT_DIR / "collection_checkpoint.json"
     output_dir: Path = OUTPUT_DIR
     raw_dir: Path = RAW_DIR
-    method: str = "history"
-    page_size: int = 100
-    max_pages: int = 2000
+    method: str = "search"
+    page_size: int = MAX_HISTORY_PAGE_SIZE
+    # 0 means "no page cap": crawl the whole visible history.
+    max_pages: int = 0
     max_messages: int = 0
     from_date: int = 0
     since_date: int = 0
     empty_page_limit: int = 0
     resume: bool = True
-    request_delay: float = 1.0
+    request_delay: float = 0.0
     max_retries: int = 2
     retry_backoff: float = 2.0
 
@@ -106,13 +108,13 @@ class Settings:
         load_dotenv()
         try:
             timeout = _env_float("RPC_TIMEOUT", 20.0)
-            page_size = _env_int("PAGE_SIZE", 100)
-            max_pages = _env_int("MAX_PAGES", 2000)
+            page_size = _env_int("PAGE_SIZE", MAX_HISTORY_PAGE_SIZE)
+            max_pages = _env_int("MAX_PAGES", 0)
             max_messages = _env_int("MAX_MESSAGES", 0)
             from_date = _env_date_ms("FROM_DATE", 0)
             since_date = _env_date_ms("SINCE_DATE", 0)
             empty_page_limit = _env_int("EMPTY_PAGE_LIMIT", 0)
-            request_delay = _env_float("REQUEST_DELAY_SECONDS", 1.0)
+            request_delay = _env_float("REQUEST_DELAY_SECONDS", 0.0)
             max_retries = _env_int("MAX_RETRIES", 2)
             retry_backoff = _env_float("RETRY_BACKOFF_SECONDS", 2.0)
             max_bytes = _env_int("LOG_MAX_BYTES", 2_000_000)
@@ -124,8 +126,11 @@ class Settings:
             raise ValueError("RPC_TIMEOUT must be greater than zero")
         if not 1 <= page_size <= 500:
             raise ValueError("PAGE_SIZE must be between 1 and 500")
-        if max_pages < 1:
-            raise ValueError("MAX_PAGES must be at least 1")
+        # LoadHistory currently caps responses at 40 entries. Preserve older
+        # configurations but never request a larger page than the service returns.
+        page_size = min(page_size, MAX_HISTORY_PAGE_SIZE)
+        if max_pages < 0:
+            raise ValueError("MAX_PAGES must be zero (no cap) or positive")
         if max_messages < 0:
             raise ValueError("MAX_MESSAGES must be zero or positive")
         if empty_page_limit < 0:

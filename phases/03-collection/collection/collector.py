@@ -144,11 +144,6 @@ async def collect_target(
 
     groups = checkpoint.groups(username)
     pending = checkpoint.pending_groups(username)
-    if settings.method == "search":
-        logger.warning(
-            "Strategy 'search' is experimental; it falls back to a history scan "
-            "when Bale returns no sender-filtered results"
-        )
     logger.info(
         "Collection started; groups=%d resolved=%d pending=%d",
         len(groups), len(groups) - len(pending), len(pending),
@@ -328,23 +323,6 @@ async def _collect_group(
                 timeout=settings.rpc_timeout,
             )
 
-        # Bale's current sender filter returns nothing for a valid sender, and
-        # the text search cannot enumerate a person's messages. When the first
-        # search page is empty, continue with the reliable history scan.
-        if method == "search" and pages == 0 and collected == 0 and page.raw_entries == 0:
-            logger.warning(
-                "Sender search returned no messages; switching to history scan; group=%d",
-                group_id,
-            )
-            method = "history"
-            state = None
-            before_date = None
-            checkpoint.update_group(
-                username, group_id, method_used="history",
-                load_more_state=None, before_date=None,
-            )
-            continue
-
         fresh = [
             message for message in page.messages
             if int(message.get("rid", 0) or 0) not in seen
@@ -365,7 +343,7 @@ async def _collect_group(
         truncated = bool(record.get("truncated"))
         if settings.max_messages and collected >= settings.max_messages:
             truncated = True
-        if pages >= settings.max_pages:
+        if settings.max_pages and pages >= settings.max_pages:
             truncated = True
         if settings.empty_page_limit and empty_streak >= settings.empty_page_limit:
             truncated = True

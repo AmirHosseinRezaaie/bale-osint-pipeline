@@ -57,6 +57,19 @@ class OverrideTests(unittest.TestCase):
         self.assertEqual(settings.max_messages, 300)
         self.assertEqual(settings.rpc_timeout, 7)
 
+    def test_cli_page_size_is_capped_at_history_service_limit(self):
+        args = build_parser().parse_args(["@sample_user_01", "--page-size", "100"])
+        self.assertEqual(_apply_overrides(Settings(), args).page_size, 40)
+
+    def test_search_diagnostics_flag_is_available(self):
+        args = build_parser().parse_args([
+            "@sample_user_01", "--group", "123456", "--search-diagnostics",
+            "--probe-text", "known phrase",
+        ])
+        self.assertTrue(args.search_diagnostics)
+        self.assertEqual(args.group, ["123456"])
+        self.assertEqual(args.probe_text, "known phrase")
+
     def test_absent_cli_values_keep_environment_settings(self):
         args = build_parser().parse_args(["@sample_user_01"])
         settings = _apply_overrides(Settings(), args)
@@ -100,7 +113,7 @@ class OverrideTests(unittest.TestCase):
         for flags in (
             ["--page-size", "0"],
             ["--page-size", "501"],
-            ["--max-pages", "0"],
+            ["--max-pages", "-1"],
             ["--max-messages", "-1"],
             ["--timeout", "0"],
         ):
@@ -108,6 +121,11 @@ class OverrideTests(unittest.TestCase):
                 args = build_parser().parse_args(["@sample_user_01", *flags])
                 with self.assertRaises(CollectionError):
                     _apply_overrides(Settings(), args)
+
+    def test_zero_max_pages_means_no_cap(self):
+        args = build_parser().parse_args(["@sample_user_01", "--max-pages", "0"])
+        settings = _apply_overrides(Settings(), args)
+        self.assertEqual(settings.max_pages, 0)
 
 
 class CliTests(unittest.TestCase):
@@ -253,16 +271,16 @@ class RunCollectionTests(unittest.TestCase):
                     response.fullGroup.title = "Group A"
                     response.fullGroup.isMember.value = True
                     return response
-                if method == "LoadHistory":
-                    if request.date != -1:
-                        return pb.LoadHistoryResponse()
-                    response = pb.LoadHistoryResponse()
-                    entry = response.history.add()
-                    entry.rid = 1
-                    entry.date = 2
-                    entry.senderUid = 1001
-                    entry.message.textMessage.text = "hi"
-                    return response
+                if method == "SearchMessages":
+                    return pb.T_iF_88717(
+                        loadMoreState=pb.BytesValue(value=b"cursor-1"),
+                        searchResults=[pb.SearchResult(result=pb.T_U_34523(
+                            rid=-1, date=2, senderId=1001, peer=pb.Bot(type=2, id=5),
+                            content=pb.Message(textMessage=pb.TextMessage(text="hi")),
+                        ))],
+                    )
+                if method == "SearchMessageMore":
+                    return pb.T_iF_88717()
                 raise AssertionError(f"unexpected RPC method: {method}")
 
         return SimpleNamespace(BaleClient=FakeBaleClient, bale_pb2=pb)
@@ -286,12 +304,14 @@ class RunCollectionTests(unittest.TestCase):
         self.assertEqual(summary["messages"], 1)
         self.assertEqual(summary["success"], 1)
         self.assertEqual(summary["failed"], 0)
-        self.assertEqual(self.calls.count("LoadHistory"), 2)
+        self.assertEqual(self.calls.count("SearchMessages"), 1)
+        self.assertEqual(self.calls.count("SearchMessageMore"), 1)
         self.assertTrue(output.is_file())
         payload = json.loads(output.read_text(encoding="utf-8"))
         self.assertEqual(payload["totals"]["messages"], 1)
         self.assertEqual(payload["groups"][0]["status"], "success")
-        self.assertEqual(payload["groups"][0]["method_used"], "history")
+        self.assertEqual(payload["groups"][0]["method_used"], "search")
+        self.assertEqual(payload["groups"][0]["messages"][0]["rid"], -1)
         self.assertTrue((self.root / "output" / "raw" / "sample_user_01" / "5.jsonl").is_file())
 
         self.calls.clear()
@@ -299,7 +319,8 @@ class RunCollectionTests(unittest.TestCase):
             summary_again, _ = self._run()
 
         self.assertEqual(summary_again["messages"], 1)
-        self.assertEqual(self.calls.count("LoadHistory"), 0)
+        self.assertEqual(self.calls.count("SearchMessages"), 0)
+        self.assertEqual(self.calls.count("SearchMessageMore"), 0)
 
 
 if __name__ == "__main__":

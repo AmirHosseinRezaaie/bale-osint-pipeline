@@ -9,6 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from collection.service import (
     CollectionError,
     describe_content,
+    diagnose_search,
     ensure_group_handle,
     history_page,
     is_numeric_identifier,
@@ -301,6 +302,7 @@ def _search_response(messages, *, state=None, total=0):
     for rid, date, sender, text in messages:
         response.searchResults.append(pb.SearchResult(result=pb.T_U_34523(
             rid=rid, date=date, senderId=sender,
+            peer=pb.Bot(type=2, id=5),
             content=pb.Message(textMessage=pb.TextMessage(text=text)),
         )))
     if state is not None:
@@ -320,10 +322,12 @@ class SearchPageTests(unittest.TestCase):
         ))
         self.assertEqual(client.calls[0][1], "SearchMessages")
         request = client.calls[0][2]
-        self.assertEqual(request.query.searchPeerCondition.peer.type, 2)
-        self.assertEqual(request.query.searchPeerCondition.peer.id, 5)
-        self.assertEqual(request.query.searchPeerCondition.peer.accessHash, 1)
-        self.assertEqual(request.query.searchSender.userId, 1001)
+        branches = list(request.query.searchOrCondition.orQuery)
+        self.assertEqual(len(branches), 2)
+        self.assertEqual(branches[0].searchSender.userId, 1001)
+        self.assertEqual(branches[1].searchPeerCondition.peer.type, 2)
+        self.assertEqual(branches[1].searchPeerCondition.peer.id, 5)
+        self.assertEqual(branches[1].searchPeerCondition.peer.accessHash, 1)
         self.assertEqual([message["rid"] for message in page.messages], [11])
         self.assertEqual(page.messages[0]["text"], "first")
         self.assertEqual(page.skipped, 1)
@@ -339,9 +343,10 @@ class SearchPageTests(unittest.TestCase):
         self.assertEqual(client.calls[0][1], "SearchMessageMore")
         request = client.calls[0][2]
         self.assertEqual(request.loadMoreState.value, b"cursor-1")
-        self.assertEqual(request.query.searchPeerCondition.peer.id, 5)
-        self.assertEqual(request.query.searchPeerCondition.peer.accessHash, 77)
-        self.assertEqual(request.query.searchSender.userId, 1001)
+        branches = list(request.query.searchOrCondition.orQuery)
+        self.assertEqual(branches[0].searchSender.userId, 1001)
+        self.assertEqual(branches[1].searchPeerCondition.peer.id, 5)
+        self.assertEqual(branches[1].searchPeerCondition.peer.accessHash, 77)
         self.assertIsNone(page.next_state)
         self.assertEqual(len(page.messages), 1)
 
@@ -358,6 +363,53 @@ class SearchPageTests(unittest.TestCase):
                                        group_access_hash=1, sender_uid=1001))
         self.assertEqual(page.messages, [])
         self.assertEqual(page.skipped, 1)
+
+    def test_search_hit_from_another_group_is_rejected(self):
+        response = pb.T_iF_88717()
+        response.searchResults.append(pb.SearchResult(result=pb.T_U_34523(
+            rid=14, date=114, senderId=1001, peer=pb.Bot(type=2, id=99),
+        )))
+        page = asyncio.run(search_page(
+            FakeClient(response), group_id=5, group_access_hash=1, sender_uid=1001,
+        ))
+        self.assertEqual(page.messages, [])
+        self.assertEqual(page.skipped, 1)
+
+    def test_search_probe_compares_sender_and_scope_variants_without_content(self):
+        response = _search_response([(11, 111, 1001, "private text")], total=1)
+        client = FakeClient(response)
+        rows = asyncio.run(diagnose_search(
+            client, group_id=5, group_access_hash=77, sender_uid=1001,
+        ))
+        self.assertEqual(len(rows), 10)
+        self.assertEqual(rows[0]["variant"], "or_sender_peer")
+        self.assertEqual(rows[1]["variant"], "sender_only")
+        self.assertEqual(rows[2]["variant"], "peer_only")
+        self.assertEqual(rows[3]["variant"], "sender_plus_peer")
+        self.assertEqual(rows[3]["sender_and_group_matches"], 1)
+        self.assertEqual(len(client.calls), 10)
+        self.assertTrue(all(call[1] == "SearchMessages" for call in client.calls))
+
+    def test_search_probe_can_compare_a_known_text_phrase(self):
+        client = FakeClient(_search_response([(11, 111, 1001, "known")], total=1))
+        rows = asyncio.run(diagnose_search(
+            client, group_id=5, group_access_hash=77, sender_uid=1001,
+            probe_text="known phrase",
+        ))
+        self.assertEqual(len(rows), 14)
+        text_request = client.calls[-1][2]
+        self.assertEqual(text_request.query.searchPieceText.query, b"known phrase")
+
+    def test_negative_rids_are_kept(self):
+        response = pb.T_iF_88717()
+        response.searchResults.append(pb.SearchResult(result=pb.T_U_34523(
+            rid=-4829004474267256971, date=115, senderId=1001, peer=pb.Bot(type=2, id=5),
+            content=pb.Message(textMessage=pb.TextMessage(text="neg")),
+        )))
+        page = asyncio.run(search_page(
+            FakeClient(response), group_id=5, group_access_hash=1, sender_uid=1001,
+        ))
+        self.assertEqual([m["rid"] for m in page.messages], [-4829004474267256971])
 
 
 @requires_bale
@@ -391,6 +443,13 @@ class HistoryPageTests(unittest.TestCase):
         self.assertEqual(page.skipped, 1)
         self.assertEqual(page.before_date, 90)
 
+    def test_history_request_never_exceeds_forty_entries(self):
+        client = FakeClient(self._response([(1, 100, 1001, "mine")]))
+        asyncio.run(history_page(
+            client, group_id=5, group_access_hash=1, sender_uid=1001, limit=100,
+        ))
+        self.assertEqual(client.calls[0][2].limit, 40)
+
     def test_no_progress_ends_the_pagination(self):
         page = asyncio.run(history_page(
             FakeClient(self._response([(1, 100, 1001, "mine")])),
@@ -410,6 +469,18 @@ class HistoryPageTests(unittest.TestCase):
         ))
         self.assertEqual([message["rid"] for message in page.messages], [1, 2])
         self.assertIsNone(page.before_date)
+
+    def test_negative_rids_are_kept_in_history(self):
+        response = pb.LoadHistoryResponse()
+        entry = response.history.add()
+        entry.rid = -4829004474267256971
+        entry.date = 100
+        entry.senderUid = 1001
+        entry.message.textMessage.text = "neg"
+        page = asyncio.run(history_page(
+            FakeClient(response), group_id=5, group_access_hash=1, sender_uid=1001,
+        ))
+        self.assertEqual([message["rid"] for message in page.messages], [-4829004474267256971])
 
 
 @requires_bale
