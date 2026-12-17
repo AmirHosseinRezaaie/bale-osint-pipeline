@@ -2,6 +2,8 @@
 
 > Project overview and full pipeline documentation: [`../../README.md`](../../README.md).
 
+> **وضعیت:** ✅ پیاده‌سازی‌شده (گام ۲: استخراج دسته‌ای پیام‌ها، fallback و اجرای پایدار).
+
 <div align="center">
 
 ### Batch Message Collector · Resumable · Resilient

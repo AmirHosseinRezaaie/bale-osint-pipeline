@@ -8,10 +8,10 @@
 |:---|:---|:---|
 | commit شدن `.env` یا توکن | دسترسی غیرمجاز به اکانت | `.gitignore` + بازبینی قبل از commit |
 | چاپ توکن در لاگ | نشت در فایل/CI | redaction و ممنوعیت logging توکن |
-| commit شدن target list | نشت ورودی/زمینهٔ پژوهش | ignore کردن `*.txt` و پوشه‌های داده؛ allowlist فقط برای نام فایل نمونه |
-| commit شدن خروجی | نشت داده و متادیتا | ignore کردن `logs/`, `*.jsonl`, `results.json` |
+| commit شدن target list | نشت ورودی/زمینهٔ پژوهش | ignore کردن `input/` و فایل‌های داده؛ allowlist فقط برای نمونه‌های ساختگی |
+| commit شدن خروجی | نشت داده و متادیتا | ignore کردن `output/` (نقشه، صف، checkpoint، progress، JSONL) و `logs/` |
 | ذخیرهٔ session | دسترسی پایدار | session خارج از مخزن، حذف دوره‌ای |
-| اجرای join انبوه | اسپم/ban/ریسک حقوقی | ورودی صریح، محدودیت نرخ، بدون صف پنهان |
+| اجرای join انبوه | اسپم/ban/ریسک حقوقی | صف صریح و قابل‌بازبینی، checkpoint، تأخیر/retry و محدودیت نرخ |
 | خطای مبهم سرور | تصور موفقیت اشتباه | verification مستقل و وضعیت `UNCERTAIN` |
 | انتشار گزارش عدم عضویت یا ورودی retry | افشای فهرست مقصدها/توکن دعوت | ذخیره در `logs/` و ignore کامل خروجی‌ها؛ گزارش دلیل‌ها با invite fingerprint |
 
@@ -46,6 +46,9 @@
 - checkpoint فاز ۰۲ حاوی username، مقدار ورودی نامعتبر و نتیجهٔ گروه‌های مشترک است و باید خارج از Git نگهداری شود.
 - checkpoint بعد از هر کاربر با نوشتن موقت و جایگزینی اتمیک به‌روز می‌شود؛ fingerprint فایل ورودی مانع resume روی فایل متفاوت است.
 - فایل‌های نمونهٔ فاز ۰۲ فقط `users.sample.txt`، `users.sample.csv` و `users.sample.xlsx` هستند؛ سایر فایل‌های ورودی ignore می‌شوند.
+- لاگ فاز ۰۳ فقط `group_id`، روش، صفحه و شمارش‌ها را دارد؛ متن پیام، username و uid در آن نیست. checkpoint آن حاوی هدف/گروه‌های واقعی است و `output/` آن (JSON/JSONL/روش‌محور/raw) ignore می‌شود.
+- فاز ۰۴ هیچ توکنی نمی‌خواند؛ خروجی آن (`dispatch_plan.json`، `queues/`، `assignments.csv`) شامل شناسه/عنوان گروه است و `output/` آن ignore می‌شود.
+- فاز ۰۵ توکن هر سشن را فقط از `sessions/` می‌خواند و در هیچ لاگ، checkpoint، progress یا results نمی‌نویسد؛ `join_results.jsonl` و گزارش شکست‌ها بدون توکن‌اند.
 
 ## چک‌لیست انتشار
 
@@ -60,7 +63,7 @@ git ls-files
 سپس:
 
 - [ ] هیچ `.env`، `.bale_token`، session یا cookie در staging نیست.
-- [ ] هیچ target list واقعی، شماره، لینک دعوت یا خروجی در staging نیست.
+- [ ] هیچ target list واقعی، شماره، لینک دعوت، نقشهٔ توزیع، صف، checkpoint یا خروجی در staging نیست.
 - [ ] فایل‌های `logs/`، `results.jsonl`، `last_run.json` و `__pycache__` staged نیستند.
 - [ ] diff کد برای رشته‌های شبیه توکن بررسی شده است.
 - [ ] تست‌های آفلاین پاس شده‌اند.
@@ -77,6 +80,9 @@ git ls-files
 - برای انتشار یک ماژول، یک allow rule باریک اضافه می‌شود.
 - فاز ۰۲ علاوه بر سیاست ریشه، `.gitignore` محلی دارد تا `.env`، `.bale_token`، `.venv/`، `logs/` و `output/` در `git add` عادی وارد staging نشوند. `git add -f` قواعد ignore را دور می‌زند و نباید برای فایل‌های runtime استفاده شود.
 - پوشهٔ `input/` فاز ۰۲ فقط راهنما و سه فایل `users.sample.*` را allow می‌کند؛ فایل‌های دادهٔ واقعی همچنان ignore می‌مانند.
+- فاز ۰۳ فقط `input/users.sample.txt` و `input/common_groups.sample.json` را allow می‌کند؛ `output/`، `logs/` و فایل‌های users واقعی ignore می‌مانند.
+- فاز ۰۴ فقط `input/groups.sample.csv` و `input/sessions.sample.json` را allow می‌کند؛ نقشه، صف‌ها و مانیفست واقعی ignore می‌مانند.
+- فاز ۰۵ فقط `input/sessions.sample.json` را allow می‌کند؛ `sessions/*.token`، مانیفست واقعی و `output/` ignore می‌مانند.
 - همیشه `git add <path>` استفاده کنید، نه `git add .`.
 
 ## واکنش به نشت

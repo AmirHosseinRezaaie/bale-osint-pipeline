@@ -58,13 +58,13 @@
 | **۰۱** | 🚪 Join | عضویت تأییدشدهٔ سشن در گروه/کانال هدف | ✅ منتشرشده در `phases/01-join` |
 | **۰۱.۵** | 📥 File Input | ورودی TXT/CSV/XLSX/JSON، اعتبارسنجی، گزارش و ادامهٔ اجرای قابل تکرار | ✅ در فاز ۱ ادغام شد |
 | **۰۲** | 🕸️ Common Groups | دریافت دسته‌ای گروه‌های مشترک از TXT/CSV/XLSX با checkpoint و resume | ✅ نسخهٔ توسعه‌یافته منتشرشده |
-| **۰۳** | 📨 Collection | استخراج پیام، پروفایل و متادیتای عمومی | 🚧 در حال توسعه (گام ۲: دسته‌ای و پایدار) |
-| **۰۴** | 🛰️ Dispatcher | توزیع کار بین چند سشن | 🚧 در حال توسعه (گام ۱: برنامه‌ریز) |
-| **۰۵** | 🩺 Join Manager | اجرای موازی جوین روی چند سشن با checkpoint | 🚧 در حال توسعه (گام ۱: اجرای موازی) |
+| **۰۳** | 📨 Collection | استخراج پیام، پروفایل و متادیتای عمومی | ✅ پیاده‌سازی‌شده (گام ۲: دسته‌ای و پایدار) |
+| **۰۴** | 🛰️ Dispatcher | توزیع کار بین چند سشن | ✅ پیاده‌سازی‌شده (گام ۱: برنامه‌ریز) |
+| **۰۵** | 🩺 Join Manager | اجرای موازی جوین روی چند سشن با checkpoint | ✅ پیاده‌سازی‌شده (گام ۱: اجرای موازی) |
 | **۰۶+** | 🧠 Analysis | تحلیل روابط، فعالیت و گزارش نهایی | 🗺️ چشم‌انداز |
 
 > [!NOTE]
-> این ریپو **مرحله‌ای** است: فازهای ۱ و ۲ پس از بازبینی منتشر شده‌اند و فازهای ۳ (Collection)، ۴ (Dispatcher) و ۵ (Join Manager) در حال توسعه‌اند. هر فاز محیط مجازی، `.env` و توکن مستقل دارد و ورودی واقعی، checkpoint، لاگ و خروجی‌ها در Git قرار نمی‌گیرند.
+> این ریپو **مرحله‌ای** است: فازهای ۱ تا ۵ پیاده‌سازی، تست و منتشر شده‌اند. فازهای ۳ تا ۵ در گام‌های نخست مستندشده هستند و گام‌های پیشرفتهٔ آن‌ها (سلامت سشن، دیتابیس، محدودیت نرخ تطبیقی و تحلیل) در ادامهٔ نقشهٔ راه می‌آیند. هر فاز محیط مجازی، `.env` و توکن مستقل دارد و ورودی واقعی، checkpoint، لاگ و خروجی‌ها در Git قرار نمی‌گیرند.
 
 ---
 
@@ -118,7 +118,7 @@ flowchart TD
 - 🔐 **توکن و نشست:** هیچ توکن، کوکی یا فایل session در ریپو نیست و نباید باشد.
 - 🧪 **بررسی مستقل:** موفقیت join فقط با شاهد مستقل تأیید می‌شود؛ پاسخ خالی به‌معنای موفقیت نیست.
 - 🎯 **تطبیق دقیق:** یوزرنیم فقط با تطبیق کامل `nick` پذیرفته می‌شود.
-- 🚫 **بدون عضویت انبوه:** ابزار برای فهرست‌های عظیم و رفتار اسپمی طراحی نشده است.
+- 🚫 **بدون رفتار اسپمی:** joinها با تأخیر، retry و محدودیت نرخ انجام می‌شوند؛ ابزار برای دورزدن محدودیت‌های بله یا اسپم طراحی نشده است.
 - 🧹 **دادهٔ خام جدا:** دیتاست، لاگ و خروجی از مخزن عمومی جدا می‌مانند.
 - 📝 **لاگ بدون راز:** لاگ‌ها هرگز توکن یا کوکی چاپ نمی‌کنند.
 - ⚖️ **رضایت و قانون:** فقط دادهٔ عمومی، فقط با اجازه، فقط در چارچوب قوانین.
@@ -134,10 +134,10 @@ flowchart TD
 | README و مستندات Markdown | کدهای بازبینی‌نشده و ماژول‌های آینده |
 | نقشهٔ راه و معماری | توکن، `.env`، کوکی و session |
 | سیاست‌های امنیتی و مشارکت | دیتاست، خروجی، لاگ و دیتابیس |
-| کد و تست بازبینی‌شدهٔ فازهای ۱ و ۲ | target list واقعی و لینک‌های خصوصی |
+| کد و تست بازبینی‌شدهٔ فازهای ۱ تا ۵ | target list واقعی و لینک‌های خصوصی |
 | لایسنس (در آینده) | آرشیو، اسکرین‌شات و فایل‌های حجیم |
 
-فایل `.gitignore` با سیاست **deny-by-default** کار می‌کند: در ریشهٔ ریپو همه‌چیز ignore می‌شود و فقط مستندات و مسیرهای صریحاً تأییدشدهٔ فازهای ۱ و ۲ عبور می‌کنند. برای انتشار ماژول جدید:
+فایل `.gitignore` با سیاست **deny-by-default** کار می‌کند: در ریشهٔ ریپو همه‌چیز ignore می‌شود و فقط مستندات و مسیرهای صریحاً تأییدشدهٔ فازهای ۱ تا ۵ عبور می‌کنند. برای انتشار ماژول جدید:
 
 1. بازبینی امنیتی و پاک‌سازی داده انجام شود.
 2. یک allow rule باریک در `.gitignore` اضافه شود.
@@ -179,7 +179,7 @@ bale-osint-pipeline/
 │   └── roadmap.md
 └── phases/
     ├── README.md
-    ├── 01-join/               ← کد منتشرشدهٔ فاز ۱
+    ├── 01-join/               ← ✅ فاز ۱
     │   ├── README.md
     │   ├── bale_joiner.py
     │   ├── requirements.txt
@@ -192,10 +192,10 @@ bale-osint-pipeline/
     │   │   └── targets.sample.json
     │   └── tests/
     │       └── test_joiner.py
-    ├── 02-common-groups/
-    ├── 03-collection/         ← در حال توسعه (گام ۲: استخراج دسته‌ای و پایدار)
-    ├── 04-dispatcher/         ← در حال توسعه (گام ۱: برنامه‌ریز توزیع گروه‌ها)
-    └── 05-join-manager/       ← در حال توسعه (گام ۱: اجرای موازی جوین)
+    ├── 02-common-groups/      ← ✅ فاز ۲
+    ├── 03-collection/         ← ✅ پیاده‌سازی‌شده (استخراج دسته‌ای و پایدار)
+    ├── 04-dispatcher/         ← ✅ پیاده‌سازی‌شده (برنامه‌ریز توزیع گروه‌ها)
+    └── 05-join-manager/       ← ✅ پیاده‌سازی‌شده (اجرای موازی جوین)
 ```
 
 ---
@@ -206,7 +206,7 @@ bale-osint-pipeline/
 git clone https://github.com/AmirHosseinRezaaie/bale-osint-pipeline.git
 cd bale-osint-pipeline
 cd "phases\01-join"
-py -3.14 -m venv .venv
+py -3.13 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
 python .\bale_joiner.py --login
@@ -222,6 +222,17 @@ python .\bale_joiner.py --dry-run
 در اجرای فایل، عضویت پس از resolve مقصد به‌صورت خودکار درخواست می‌شود. checkpoint در `logs/progress.json` ذخیره می‌شود تا موارد موفق در اجرای بعدی تکرار نشوند. دو خروجی `failed_with_reasons.csv` و `failed_targets.<ext>` نیز مقصدهای ناموفق و دلایل آن‌ها را ثبت می‌کنند؛ فایل دوم با فرمت ورودی اصلی قابل استفاده مجدد است. ورودی واقعی و خروجی‌ها در Git منتشر نمی‌شوند.
 
 راهنمای کامل فاز ۱: [`phases/01-join/README.md`](phases/01-join/README.md)
+
+**مسیر کامل پایپ‌لاین (هر فاز محیط و توکن مستقل دارد):**
+
+```powershell
+cd "phases\02-common-groups"; python -m common_groups --input input/users.sample.txt   # گروه‌های مشترک
+cd "..\03-collection";        python -m collection --all                           # پیام‌ها
+cd "..\04-dispatcher";        python -m dispatcher                                 # نقشهٔ توزیع
+cd "..\05-join-manager";      python -m join_manager --validate && python -m join_manager
+```
+
+هر پوشه README اختصاصی خودش را دارد و ورودی/خروجی‌اش مستند شده است.
 
 ---
 
@@ -252,13 +263,13 @@ python .\bale_joiner.py --dry-run
 <details>
 <summary><b>آیا کد جوینر را می‌توانم ببینم؟</b></summary>
 <br>
-بله. کد و تست‌های آفلاین فاز ۱ در [`phases/01-join/`](phases/01-join/) قرار دارند. کد فازهای بعدی بعد از بازبینی امنیتی منتشر می‌شود.
+بله. کد و تست‌های آفلاین هر پنج فاز در [`phases/`](phases/) قرار دارند: جوینر، گروه‌های مشترک، جمع‌آوری پیام، برنامه‌ریز توزیع و Join Manager.
 </details>
 
 <details>
-<summary><b>چرا همهٔ ماژول‌ها الان در ریپو نیستند؟</b></summary>
+<summary><b>آیا همهٔ ماژول‌ها در ریپو هستند؟</b></summary>
 <br>
-چون انتشار مرحله‌ای و بعد از بازبینی امنیتی انجام می‌شود. کد بدون داده، توکن و خروجی منتشر می‌شود.
+بله، فازهای ۱ تا ۵ در ریپو هستند و فازهای بعدی (تحلیل، دیتابیس و سلامت سشن) پس از طراحی و بازبینی امنیتی اضافه می‌شوند. کد بدون داده، توکن و خروجی منتشر می‌شود.
 </details>
 
 <details>
@@ -277,7 +288,7 @@ python .\bale_joiner.py --dry-run
 
 ## 📜 مجوز و حقوق
 
-در حال حاضر این ریپو لایسنس متن‌باز ندارد و همهٔ حقوق محفوظ است. README، مستندات و کد فاز ۱ برای معرفی و مستندسازی پروژه منتشر شده‌اند؛ انتخاب لایسنس و شرایط استفادهٔ تجاری در آینده و به‌صورت شفاف اعلام می‌شود.
+در حال حاضر این ریپو لایسنس متن‌باز ندارد و همهٔ حقوق محفوظ است. README، مستندات و کد فازهای ۱ تا ۵ برای معرفی و مستندسازی پروژه منتشر شده‌اند؛ انتخاب لایسنس و شرایط استفادهٔ تجاری در آینده و به‌صورت شفاف اعلام می‌شود.
 
 ---
 
@@ -305,8 +316,10 @@ python .\bale_joiner.py --dry-run
 
 **Bale OSINT Pipeline** is a staged, ethical OSINT learning project for Bale (bale.ai / ble.ir). The roadmap covers session join, common-group discovery, public message/profile collection, multi-session dispatch, join management, and relationship analysis.
 
-This repository is **phased and review-gated**: reviewed Phase 1 code and its offline tests are published under `phases/01-join/`, while tokens, sessions, datasets, logs, and outputs stay private and are excluded by a deny-by-default `.gitignore`.
+This repository is **phased and review-gated**: reviewed code and offline tests for Phases 1–5 are published under `phases/`, while tokens, sessions, datasets, logs, and outputs stay private and are excluded by a deny-by-default `.gitignore`.
 
 **Phase 1 — Join** provides a small, verifiable joiner: parse a username or invite link, resolve the exact destination, join, and independently verify membership. It includes offline parser/join/verification tests and a `--dry-run` mode.
+
+**Phase 2 — Common Groups** builds the mutual-group dataset with a resumable batch checkpoint. **Phase 3 — Collection** extracts each user's messages with search/history fallback and watch mode. **Phase 4 — Dispatcher** plans capacity-aware group distribution across sessions. **Phase 5 — Join Manager** executes that plan in parallel across sessions with per-group checkpoints, progress JSON and resumable runs.
 
 > This project is for education, research on public data, and testing on accounts/groups you own or are authorised to use. Unauthorised surveillance, mass joining, spam, and bypassing platform limits are out of scope.

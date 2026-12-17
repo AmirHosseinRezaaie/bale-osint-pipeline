@@ -2,6 +2,8 @@
 
 > Project overview and full pipeline documentation: [`../../README.md`](../../README.md).
 
+> **وضعیت:** ✅ پیاده‌سازی‌شده و منتشرشده.
+
 <div align="center">
 
 ### Common Groups Finder · Batch Edition

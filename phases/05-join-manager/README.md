@@ -2,6 +2,8 @@
 
 > Project overview and full pipeline documentation: [`../../README.md`](../../README.md).
 
+> **وضعیت:** ✅ پیاده‌سازی‌شده (گام ۱: اجرای موازی، checkpoint و resume روی چند سشن).
+
 <div align="center">
 
 ### Parallel Join Executor · Resumable · Token-isolated
