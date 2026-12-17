@@ -51,6 +51,13 @@ def _local_names(node: ast.AST) -> set[str]:
             names.add(sub.name)
         elif isinstance(sub, ast.comprehension) and isinstance(sub.target, ast.Name):
             names.add(sub.target.id)
+        elif isinstance(sub, ast.Lambda):
+            arguments = sub.args
+            names.update(arg.arg for arg in arguments.args + arguments.kwonlyargs + arguments.posonlyargs)
+            if arguments.vararg:
+                names.add(arguments.vararg.arg)
+            if arguments.kwarg:
+                names.add(arguments.kwarg.arg)
     return names
 
 

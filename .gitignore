@@ -411,3 +411,19 @@ $RECYCLE.BIN/
 !/phases/03-collection/input/README.md
 !/phases/03-collection/input/common_groups.sample.json
 !/phases/03-collection/input/users.sample.txt
+
+# -----------------------------------------------------------------------------
+# 16. PUBLIC PHASE 04 — dispatcher planner (reviewed source/tests only)
+#     Real group lists, session manifests and tokens stay private.
+# -----------------------------------------------------------------------------
+!/phases/04-dispatcher/.gitignore
+!/phases/04-dispatcher/.env.example
+!/phases/04-dispatcher/requirements.txt
+!/phases/04-dispatcher/dispatcher/
+!/phases/04-dispatcher/dispatcher/*.py
+!/phases/04-dispatcher/tests/
+!/phases/04-dispatcher/tests/*.py
+!/phases/04-dispatcher/input/
+!/phases/04-dispatcher/input/README.md
+!/phases/04-dispatcher/input/groups.sample.csv
+!/phases/04-dispatcher/input/sessions.sample.json

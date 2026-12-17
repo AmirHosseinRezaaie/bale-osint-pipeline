@@ -1,0 +1,33 @@
+{
+  "sessions": [
+    {
+      "name": "session-01",
+      "max_groups": 4,
+      "enabled": true,
+      "weight": 1,
+      "token_file": "sessions/session-01.token",
+      "note": "sample only; the real token stays local and git-ignored"
+    },
+    {
+      "name": "session-02",
+      "max_groups": 4,
+      "enabled": true,
+      "weight": 1,
+      "token_file": "sessions/session-02.token"
+    },
+    {
+      "name": "session-03",
+      "max_groups": 3,
+      "enabled": true,
+      "weight": 1,
+      "token_file": "sessions/session-03.token"
+    },
+    {
+      "name": "session-04",
+      "max_groups": 5,
+      "enabled": false,
+      "weight": 1,
+      "token_file": "sessions/session-04.token"
+    }
+  ]
+}

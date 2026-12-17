@@ -1,0 +1,11 @@
+group_id,title,username,access_hash,members_count
+100001,Sample group A,sample_group_a,111222333,1200
+100002,Sample group B,sample_group_b,222333444,850
+100003,Sample private group,,333444555,300
+100004,Sample discussion group,sample_discussion,444555666,2100
+100005,Sample news channel,sample_news,555666777,5400
+100006,Sample study group,sample_study,666777888,420
+100007,Sample local group,,777888999,90
+100008,Sample market group,sample_market,888999000,760
+100009,Sample sports group,sample_sports,999000111,330
+100010,Sample family group,,100111222,45

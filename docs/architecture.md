@@ -94,7 +94,7 @@ bale-osint-pipeline/
     └── 05-join-manager/
 ```
 
-فازهای ۲ تا ۵ در این مرحله فقط قرارداد و مستندات دارند. کد آن‌ها بعد از طراحی و بازبینی امنیتی اضافه می‌شود.
+وضعیت انتشار: فازهای ۱ و ۲ پس از بازبینی منتشر شده‌اند و کد فازهای ۳ (Collection) و ۴ (Dispatcher) در ریپو قرار دارد. فاز ۵ فعلاً فقط قرارداد و مستندات دارد.
 
 ## قرارداد فاز ۱
 
@@ -125,6 +125,23 @@ status: JOINED | ALREADY_MEMBER | DRY_RUN | JOINED_UNVERIFIED | JOIN_NOT_CONFIRM
 - بعد از join، عضویت با یک RPC مستقل بررسی می‌شود.
 - اگر تأیید ممکن نباشد، وضعیت `JOINED_UNVERIFIED` یا `UNCERTAIN` است.
 - اگر پاسخ join بیاید اما `isMember=false` باشد، `JOIN_NOT_CONFIRMED` است.
+
+## قرارداد فاز ۴ — Dispatcher (گام ۱: برنامه‌ریز)
+
+```text
+input:  groups file (Phase 02 JSON | JSON | CSV | XLSX | TXT)
+        sessions manifest (name, optional max_groups, enabled, weight, token_file pointer)
+        constraints (global limit, reserved slots, strategy, allow_overflow)
+output: dispatch_plan.json + queues/<session>.jsonl + assignments.csv
+status: ok | insufficient_capacity
+strategy: balanced | round_robin
+capacity: min(session.max_groups or limit, limit) - reserved_slots
+```
+
+- هر گروه دقیقاً یک سشن می‌گیرد؛ `plan_id` هش توزیع نهایی است و با ورودی یکسان تکرارپذیر می‌ماند.
+- برنامه‌ریز هیچ توکنی نمی‌خواند و هیچ RPCای نمی‌فرستد؛ فقط صف قابل‌مصرف برای فازهای اجرا می‌سازد.
+- کمبود ظرفیت بدون `--allow-overflow` به `unassigned` و exit code غیرصفر منتهی می‌شود.
+- تشخیص کهنه‌شدن نقشه با اثر انگشت SHA-256 گروه‌ها/سشن‌ها و محدودیت‌ها (`--check`) انجام می‌شود.
 
 ## مرزهای آینده
 
