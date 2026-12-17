@@ -6,7 +6,7 @@
 |:---:|:---|:---|:---:|
 | ۰۱ | [`01-join`](01-join/) | عضویت تأییدشدهٔ یک سشن در مقصد مشخص | ✅ منتشرشده |
 | ۰۲ | [`02-common-groups`](02-common-groups/) | دریافت دسته‌ای گروه‌های مشترک از TXT/CSV/XLSX با checkpoint و resume | ✅ منتشرشده |
-| ۰۳ | [`03-collection`](03-collection/) | استخراج پیام‌های یک کاربر از گروه‌های مشترک با checkpoint و resume | 🚧 در حال توسعه (گام ۱) |
+| ۰۳ | [`03-collection`](03-collection/) | استخراج دسته‌ای پیام‌های کاربران با fallback، watch و checkpoint | 🚧 در حال توسعه (گام ۲) |
 | ۰۴ | [`04-dispatcher`](04-dispatcher/) | توزیع کار بین چند سشن | 🗺️ طراحی |
 | ۰۵ | [`05-join-manager`](05-join-manager/) | سلامت سشن، صف جوین و محدودیت نرخ | 🗺️ طراحی |
 

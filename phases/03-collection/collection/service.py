@@ -150,6 +150,55 @@ def _media_info(media: Any) -> dict[str, Any]:
     return info
 
 
+# Map every known Message oneof variant to a stable logical kind. Unknown
+# variants keep their raw name so consumers can still count them.
+_KIND_BY_VARIANT = {
+    "textMessage": "text",
+    "longTextMessage": "text",
+    "documentMessage": "media",
+    "stickerMessage": "sticker",
+    "animatedStickerMessage": "sticker",
+    "serviceMessage": "service",
+    "bannedMessage": "service",
+    "emptyMessage": "empty",
+    "deletedMessage": "deleted",
+    "pollMessage": "poll",
+    "story": "story",
+    "jsonMessage": "json",
+    "templateMessage": "template",
+    "templateMessageResponse": "template",
+    "liveMessage": "live",
+    "protectedMessage": "protected",
+    "giftPacketMessage": "gift",
+    "goldGiftPacketMessage": "gift",
+    "advertisementMessage": "advertisement",
+    "unsupportedMessage": "unsupported",
+    "crowdFundingMessage": "funding",
+    "premiumMessage": "premium",
+    "newPremiumMessage": "premium",
+    "boughtPremiumMessage": "premium",
+    "bankMessage": "bank",
+    "binaryMessage": "binary",
+    "orderMessage": "order",
+    "purchaseMessage": "purchase",
+    "nasimEncryptedMessage": "encrypted",
+    "streamedMessage": "streamed",
+}
+_TEXT_FIELDS = ("text", "caption", "question", "title", "description")
+
+
+def _variant_text(variant_message: Any) -> str | None:
+    """Best-effort text extraction from a variant message's common text fields."""
+    for field_name in _TEXT_FIELDS:
+        value = getattr(variant_message, field_name, None)
+        if value is None:
+            continue
+        text = str(value or "").strip()
+        if text:
+            return text
+    return None
+
+
 def describe_content(content: Any) -> tuple[str, str | None, dict[str, Any] | None, str | None]:
     """Map one ``Message`` content object to ``(kind, text, media, variant)``."""
     if content is None:
@@ -161,19 +210,77 @@ def describe_content(content: Any) -> tuple[str, str | None, dict[str, Any] | No
     if _has(content, "documentMessage"):
         media = _media_info(content.documentMessage)
         return "media", media.get("caption"), media, "documentMessage"
-    if _has(content, "stickerMessage"):
-        return "sticker", None, None, "stickerMessage"
-    if _has(content, "animatedStickerMessage"):
-        return "sticker", None, None, "animatedStickerMessage"
-    if _has(content, "serviceMessage"):
-        text = str(getattr(content.serviceMessage, "text", "") or "") or None
-        return "service", text, None, "serviceMessage"
-    if _has(content, "emptyMessage"):
-        return "empty", None, None, "emptyMessage"
+
     variant = _populated_variant(content)
     if variant is None:
-        return "empty", None, None, None
-    return "unknown", None, None, variant
+        already = next(
+            (name for name in ("stickerMessage", "animatedStickerMessage", "serviceMessage",
+                               "emptyMessage", "deletedMessage")
+             if _has(content, name)),
+            None,
+        )
+        if already is None:
+            return "empty", None, None, None
+        variant = already
+
+    kind = _KIND_BY_VARIANT.get(variant, "unknown")
+    text = None
+    if kind == "service":
+        text = _variant_text(getattr(content, variant))
+    elif kind in {"poll", "template", "json", "live", "protected", "story"}:
+        text = _variant_text(getattr(content, variant))
+    return kind, text, None, variant
+
+
+def content_variant_name(content: Any) -> str:
+    """Return the populated raw variant name for diagnostics (never the text)."""
+    if content is None:
+        return "none"
+    variant = _populated_variant(content)
+    if variant:
+        return variant
+    for name in _TEXT_VARIANTS:
+        if _has(content, name):
+            return name
+    return "none"
+
+
+async def sample_content_variants(
+    client: Any,
+    *,
+    group_id: int,
+    group_access_hash: int,
+    pages: int = 3,
+    limit: int = MAX_HISTORY_PAGE_SIZE,
+    timeout: float = 20.0,
+) -> dict[str, int]:
+    """Count ``kind/raw_variant`` pairs over a few history pages (no text saved)."""
+    from bale import bale_pb2 as pb
+
+    counts: dict[str, int] = {}
+    cursor = INITIAL_BEFORE_DATE
+    for _ in range(max(1, int(pages))):
+        request = pb.LoadHistoryRequest()
+        request.peer.type = PEER_CHANNEL
+        request.peer.id = int(group_id)
+        request.peer.accessHash = int(group_access_hash or 0) or 1
+        request.date = int(cursor)
+        request.loadMode = HISTORY_LOAD_MODE
+        request.limit = min(MAX_HISTORY_PAGE_SIZE, max(1, int(limit)))
+        response = await client.call(MESSAGING_SERVICE, "LoadHistory", request, timeout=timeout)
+        entries = list(getattr(response, "history", ()) or ()) if response is not None else []
+        if not entries:
+            break
+        for entry in entries:
+            content = entry.message if _has(entry, "message") else None
+            kind, _text, _media, _variant = describe_content(content)
+            key = f"{kind}/{_variant or '-'}"
+            counts[key] = counts.get(key, 0) + 1
+        oldest = min((int(getattr(entry, "date", 0) or 0) for entry in entries), default=0)
+        if oldest <= 0 or oldest == cursor:
+            break
+        cursor = oldest
+    return counts
 
 
 # --------------------------------------------------------------------------- #
@@ -185,6 +292,7 @@ class ResolvedTarget:
     username: str
     uid: int
     method: str
+    access_hash: int = 0
 
 
 @dataclass(frozen=True)
@@ -224,11 +332,11 @@ async def _verified_candidate(
     pairs: dict[int, int],
     wanted: str,
     timeout: float,
-) -> int | None:
-    """Return the single candidate whose real profile ``nick`` matches exactly."""
+) -> tuple[int, int] | None:
+    """Return ``(uid, access_hash)`` for the single exact-``nick`` candidate."""
     from bale import bale_pb2 as pb
 
-    verified: list[int] = []
+    verified: list[tuple[int, int]] = []
     auth_failure = False
     for uid, access_hash in list(pairs.items())[:_MAX_VERIFY_CANDIDATES]:
         request = pb.GetFullUserRequest()
@@ -244,7 +352,8 @@ async def _verified_candidate(
             continue
         nick = _wrapped(getattr(response.fullUser, "nick", None)).lstrip("@").casefold()
         if nick == wanted:
-            verified.append(int(uid))
+            profile_hash = int(getattr(response.fullUser, "accessHash", 0) or 0) or int(access_hash or 0)
+            verified.append((int(uid), profile_hash))
     if not verified and auth_failure:
         raise CollectionError(
             "The Bale session was rejected during profile verification.", "auth_error",
@@ -338,7 +447,10 @@ async def resolve_target(
         raise CollectionError("Bale returned an empty profile lookup.", "empty_user_lookup")
 
     matches = [
-        int(getattr(user, "id", 0) or 0)
+        (
+            int(getattr(user, "id", 0) or 0),
+            int(getattr(user, "accessHash", 0) or 0),
+        )
         for user in (getattr(found, "users", ()) or ())
         if _wrapped(getattr(user, "nick", None)).lstrip("@").casefold() == wanted
         and int(getattr(user, "id", 0) or 0)
@@ -347,7 +459,10 @@ async def resolve_target(
     if unique:
         if len(unique) != 1:
             raise CollectionError("Bale returned multiple exact profile matches.", "ambiguous_target")
-        return ResolvedTarget(username, unique[0], MATCH_EXACT_NICK)
+        uid, access_hash = unique[0]
+        if not access_hash:
+            access_hash = _candidate_pairs(found).get(uid, 0)
+        return ResolvedTarget(username, uid, MATCH_EXACT_NICK, access_hash)
 
     candidates = _candidate_pairs(found)
     if is_numeric_identifier(username):
@@ -357,22 +472,23 @@ async def resolve_target(
             raise CollectionError("Bale returned no profile for this numeric identifier.", "empty_user_lookup")
         if len(candidates) > 1:
             raise CollectionError("Bale returned multiple profiles for this numeric identifier.", "ambiguous_target")
-        return ResolvedTarget(username, next(iter(candidates)), MATCH_NUMERIC_UNIQUE_PROFILE)
+        uid, access_hash = next(iter(candidates.items()))
+        return ResolvedTarget(username, uid, MATCH_NUMERIC_UNIQUE_PROFILE, access_hash)
 
     verified = await _verified_candidate(client, candidates, wanted, timeout)
     if verified is not None:
-        return ResolvedTarget(username, verified, MATCH_PROFILE_NICK)
+        return ResolvedTarget(username, verified[0], MATCH_PROFILE_NICK, verified[1])
 
     for group_id in dict.fromkeys(int(value) for value in group_hints):
         member_pairs = await _search_members(client, group_id, username, timeout)
         verified = await _verified_candidate(client, member_pairs, wanted, timeout)
         if verified is not None:
-            return ResolvedTarget(username, verified, MATCH_PROFILE_NICK)
+            return ResolvedTarget(username, verified[0], MATCH_PROFILE_NICK, verified[1])
 
     peer_pairs = await _search_peers(client, username, timeout)
     verified = await _verified_candidate(client, peer_pairs, wanted, timeout)
     if verified is not None:
-        return ResolvedTarget(username, verified, MATCH_PROFILE_NICK)
+        return ResolvedTarget(username, verified[0], MATCH_PROFILE_NICK, verified[1])
 
     raise CollectionError("No exact profile match was returned by Bale.", "target_not_found")
 
@@ -423,6 +539,7 @@ class Page:
     reported_total: int = 0
     skipped: int = 0
     raw_entries: int = 0
+    oldest_date: int | None = None
 
 
 def _build_query(group_id: int, group_access_hash: int, sender_uid: int) -> Any:
@@ -571,7 +688,13 @@ async def diagnose_search(
     return diagnostics
 
 
-def message_from_search(hit: Any, group_id: int) -> dict[str, Any]:
+def message_from_search(
+    hit: Any,
+    group_id: int,
+    *,
+    group_access_hash: int = 0,
+    sender_access_hash: int = 0,
+) -> dict[str, Any]:
     """Normalize one ``SearchResult.result`` into a plain message record."""
     sender_id = int(getattr(hit, "senderId", 0) or 0)
     content = hit.content if _has(hit, "content") else None
@@ -588,6 +711,10 @@ def message_from_search(hit: Any, group_id: int) -> dict[str, Any]:
         "raw_variant": variant,
         "source": "search",
         "group_id": int(group_id),
+        # Bale exposes no per-message access hash; keep the conversation hash
+        # (Telethon's ``message.chat.access_hash`` analogue) and the sender's.
+        "access_hash": int(group_access_hash or 0),
+        "sender_access_hash": int(sender_access_hash or 0),
     }
 
 
@@ -599,6 +726,9 @@ async def search_page(
     sender_uid: int,
     load_more_state: bytes | None = None,
     timeout: float = 20.0,
+    from_date: int = 0,
+    since_date: int = 0,
+    sender_access_hash: int = 0,
 ) -> Page:
     """Ask Bale for one page of this sender's messages in this group."""
     from bale import bale_pb2 as pb
@@ -626,7 +756,11 @@ async def search_page(
             skipped += 1
             continue
         result = hit.result
-        message = message_from_search(result, group_id)
+        message = message_from_search(
+            result, group_id,
+            group_access_hash=group_access_hash,
+            sender_access_hash=sender_access_hash,
+        )
         result_peer = getattr(result, "peer", None)
         same_group = (
             result_peer is not None
@@ -637,6 +771,12 @@ async def search_page(
         # bit is set; only a missing (0) rid is invalid. Rejecting negatives
         # silently dropped about half of the target's messages.
         if not message["rid"] or message["sender_id"] != int(sender_uid) or not same_group:
+            skipped += 1
+            continue
+        if since_date and message["date"] and message["date"] < int(since_date):
+            skipped += 1
+            continue
+        if from_date and message["date"] and message["date"] > int(from_date):
             skipped += 1
             continue
         messages.append(message)
@@ -652,6 +792,10 @@ async def search_page(
         reported_total=int(getattr(response, "resultCount", 0) or 0),
         skipped=skipped,
         raw_entries=len(hits),
+        oldest_date=min(
+            (int(getattr(hit.result, "date", 0) or 0) for hit in hits if _has(hit, "result")),
+            default=None,
+        ),
     )
 
 
@@ -659,7 +803,13 @@ async def search_page(
 # History strategy
 # --------------------------------------------------------------------------- #
 
-def message_from_history(entry: Any, group_id: int) -> dict[str, Any]:
+def message_from_history(
+    entry: Any,
+    group_id: int,
+    *,
+    group_access_hash: int = 0,
+    sender_access_hash: int = 0,
+) -> dict[str, Any]:
     """Normalize one ``History`` entry into a plain message record."""
     content = entry.message if _has(entry, "message") else None
     kind, text, media, variant = describe_content(content)
@@ -678,6 +828,8 @@ def message_from_history(entry: Any, group_id: int) -> dict[str, Any]:
         "raw_variant": variant,
         "source": "history",
         "group_id": int(group_id),
+        "access_hash": int(group_access_hash or 0),
+        "sender_access_hash": int(sender_access_hash or 0),
     }
 
 
@@ -691,6 +843,7 @@ async def history_page(
     limit: int = 50,
     timeout: float = 20.0,
     since_date: int = 0,
+    sender_access_hash: int = 0,
 ) -> Page:
     """Read one page of group history and keep only this sender's messages."""
     from bale import bale_pb2 as pb
@@ -713,7 +866,11 @@ async def history_page(
     messages: list[dict[str, Any]] = []
     skipped = 0
     for entry in entries:
-        message = message_from_history(entry, group_id)
+        message = message_from_history(
+            entry, group_id,
+            group_access_hash=group_access_hash,
+            sender_access_hash=sender_access_hash,
+        )
         if since_date and message["date"] and message["date"] < int(since_date):
             skipped += 1
             continue
@@ -735,4 +892,5 @@ async def history_page(
         before_date=next_before_date,
         skipped=skipped,
         raw_entries=len(entries),
+        oldest_date=oldest,
     )

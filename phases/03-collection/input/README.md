@@ -1,6 +1,9 @@
 # ورودی فاز ۰۳
 
-ورودی این فاز خروجی فاز ۰۲ است: فایل `common_groups.json` که در پوشهٔ `output/` همان فاز ساخته می‌شود.
+ورودی این فاز دو بخش دارد:
+
+1. خروجی فاز ۰۲: فایل `common_groups.json` که در پوشهٔ `output/` همان فاز ساخته می‌شود (منبع گروه‌های مشترک).
+2. (اختیاری) فایل usernameها با فرمت TXT/CSV/XLSX برای اجرای دسته‌ای.
 
 ```text
 phases/02-common-groups/output/common_groups.json
@@ -13,6 +16,32 @@ phases/02-common-groups/output/common_groups.json
 - مسیر پیش‌فرض `.env` مستقیم به خروجی فاز ۰۲ اشاره می‌کند (`../02-common-groups/output/common_groups.json`).
 - هر فایل واقعی داخل `input/` در Git نادیده گرفته می‌شود.
 - فقط `common_groups.sample.json` منتشر می‌شود که دادهٔ ساختگی دارد.
+
+## فایل usernameها (اختیاری)
+
+| فرمت | ساختار |
+|---|---|
+| `users.txt` | هر خط یک username؛ خطوط `#` و خالی نادیده گرفته می‌شوند |
+| `users.csv` | ستون `username` (یا `USERS_COLUMN`)، جداکنندهٔ comma/semicolon/tab خودکار |
+| `users.xlsx` | ستون `username` در شیت فعال یا `USERS_SHEET` |
+
+```text
+# sample only — replace with your own targets
+@sample_user_01
+sample_user_02
+sample_user_03
+```
+
+- تعداد ردیف‌ها **محدود نیست**؛ هر کاربر در صف قرار می‌گیرد.
+- ردیف نامعتبر/تکراری حذف و شمارش می‌شود.
+- کاربری که در فایل باشد ولی در خروجی فاز ۰۲ نباشد، در checkpoint با وضعیت `skipped` و کد `not_in_phase2` ثبت می‌شود.
+
+```powershell
+python -m collection --users-file input/users.txt
+python -m collection --all          # همهٔ کاربران خروجی فاز ۰۲
+```
+
+فایل نمونه: [`users.sample.txt`](users.sample.txt)
 
 ## استفاده از فایل دیگر
 

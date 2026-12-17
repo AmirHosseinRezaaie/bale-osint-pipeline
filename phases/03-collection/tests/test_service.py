@@ -17,6 +17,7 @@ from collection.service import (
     message_from_search,
     normalize_username,
     resolve_target,
+    sample_content_variants,
     search_page,
 )
 
@@ -98,7 +99,7 @@ class ContentTests(unittest.TestCase):
         self.assertEqual(describe_content(service), ("service", "joined", None, "serviceMessage"))
         poll = pb.Message()
         poll.pollMessage.SetInParent()
-        self.assertEqual(describe_content(poll), ("unknown", None, None, "pollMessage"))
+        self.assertEqual(describe_content(poll), ("poll", None, None, "pollMessage"))
         self.assertEqual(describe_content(None), ("empty", None, None, None))
 
 
@@ -107,9 +108,10 @@ class ResolveTargetTests(unittest.TestCase):
     def test_exact_nick_match(self):
         client = FakeClient(pb.SearchContactsResponse(
             users=[pb.User(id=42, nick=pb.StringValue(value="sample_user_01"))],
+            userPeers=[pb.UserPeer(uid=42, accessHash=9876)],
         ))
         resolved = asyncio.run(resolve_target(client, "@sample_user_01"))
-        self.assertEqual((resolved.uid, resolved.method), (42, "exact_nick"))
+        self.assertEqual((resolved.uid, resolved.method, resolved.access_hash), (42, "exact_nick", 9876))
         self.assertEqual(client.calls[0][1], "SearchContacts")
 
     def test_numeric_handle_accepts_one_profile_without_matching_nick(self):
@@ -118,7 +120,8 @@ class ResolveTargetTests(unittest.TestCase):
             userPeers=[pb.UserPeer(uid=1001, accessHash=9)],
         ))
         resolved = asyncio.run(resolve_target(client, "09121234567"))
-        self.assertEqual((resolved.uid, resolved.method), (1001, "numeric_unique_profile"))
+        self.assertEqual((resolved.uid, resolved.method, resolved.access_hash),
+                         (1001, "numeric_unique_profile", 9))
 
     def test_empty_numeric_result_stays_transient(self):
         client = FakeClient(pb.SearchContactsResponse())
@@ -411,6 +414,46 @@ class SearchPageTests(unittest.TestCase):
         ))
         self.assertEqual([m["rid"] for m in page.messages], [-4829004474267256971])
 
+    def test_search_respects_the_date_window(self):
+        client = FakeClient(_search_response([
+            (11, 1000, 1001, "new"),
+            (12, 900, 1001, "keep"),
+            (13, 800, 1001, "old"),
+        ]))
+        page = asyncio.run(search_page(
+            client, group_id=5, group_access_hash=1, sender_uid=1001,
+            from_date=950, since_date=850,
+        ))
+        self.assertEqual([m["rid"] for m in page.messages], [12])
+        self.assertEqual(page.oldest_date, 800)
+
+    def test_content_diagnostics_counts_variants_without_text(self):
+        response = pb.LoadHistoryResponse()
+        first = response.history.add()
+        first.rid = 1
+        first.date = 100
+        first.senderUid = 1001
+        first.message.textMessage.text = "private text"
+        second = response.history.add()
+        second.rid = 2
+        second.date = 90
+        second.senderUid = 1001
+        second.message.documentMessage.mimeType = "image/jpeg"
+        third = response.history.add()
+        third.rid = 3
+        third.date = 80
+        third.senderUid = 1001
+        third.message.emptyMessage.SetInParent()
+
+        counts = asyncio.run(sample_content_variants(
+            FakeClient(response), group_id=5, group_access_hash=1, pages=1,
+        ))
+        self.assertEqual(counts, {
+            "text/textMessage": 1,
+            "media/documentMessage": 1,
+            "empty/emptyMessage": 1,
+        })
+
 
 @requires_bale
 class HistoryPageTests(unittest.TestCase):
@@ -488,22 +531,24 @@ class MessageMappingTests(unittest.TestCase):
     def test_search_message_record(self):
         hit = pb.T_U_34523(rid=1, date=2, senderId=3, content=pb.Message(
             textMessage=pb.TextMessage(text="hi")))
-        record = message_from_search(hit, 5)
+        record = message_from_search(hit, 5, group_access_hash=77, sender_access_hash=99)
         self.assertEqual(record["rid"], 1)
         self.assertEqual(record["group_id"], 5)
         self.assertEqual(record["source"], "search")
         self.assertEqual(record["text"], "hi")
         self.assertIsNone(record["reply_to_rid"])
+        self.assertEqual((record["access_hash"], record["sender_access_hash"]), (77, 99))
 
     def test_history_message_record_keeps_reply_and_edit(self):
         entry = pb.History(rid=1, date=2, senderUid=3)
         entry.message.textMessage.text = "hi"
         entry.quotedMessage.messageId.value = 55
         entry.editedAt.value = 1700000000000
-        record = message_from_history(entry, 5)
+        record = message_from_history(entry, 5, group_access_hash=77, sender_access_hash=99)
         self.assertEqual(record["source"], "history")
         self.assertEqual(record["reply_to_rid"], 55)
         self.assertEqual(record["edited_at"], 1700000000000)
+        self.assertEqual((record["access_hash"], record["sender_access_hash"]), (77, 99))
 
 
 if __name__ == "__main__":

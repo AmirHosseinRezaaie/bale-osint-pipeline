@@ -33,6 +33,7 @@ raw/
 input/*
 !input/README.md
 !input/common_groups.sample.json
+!input/users.sample.txt
 
 # Local IDE and OS files
 .vscode/

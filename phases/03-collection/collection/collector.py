@@ -1,4 +1,4 @@
-"""Resumable, rate-limited collection of one person's group messages."""
+"""Resilient multi-target collection with method fallback and exports."""
 from __future__ import annotations
 
 import asyncio
@@ -20,13 +20,15 @@ from .service import (
 from .storage import (
     append_messages,
     build_target_payload,
+    method_json_path,
     raw_messages_path,
     read_messages,
     target_json_path,
+    target_jsonl_path,
     write_target_json,
+    write_target_jsonl,
 )
 
-# A lookup result that carries no final answer and is worth retrying in this run.
 TRANSIENT_CODES = {
     "empty_search_page",
     "empty_user_lookup",
@@ -34,6 +36,7 @@ TRANSIENT_CODES = {
     "rpc_timeout",
     "connection_error",
 }
+NON_FALLBACK_CODES = {"not_member", "group_unavailable", "target_unresolved"}
 
 
 def _now() -> str:
@@ -84,172 +87,176 @@ def _is_retryable(exc: Exception) -> bool:
     return _rpc_error_code(exc) in {"rpc_timeout", "connection_error", "rate_limited"}
 
 
-def _write_output(
+def method_sequence(settings: Settings) -> list[str]:
+    """Primary method first; the other one follows when fallback is enabled."""
+    primary = settings.method
+    if not settings.fallback:
+        return [primary]
+    secondary = "history" if primary == "search" else "search"
+    return [primary, secondary]
+
+
+def _write_outputs(
     checkpoint: Checkpoint,
-    logger: logging.Logger,
     settings: Settings,
+    logger: logging.Logger,
     username: str,
-    output_path: Path,
-) -> dict[str, Any]:
-    payload = build_target_payload(
-        checkpoint.target(username),
-        checkpoint.groups(username),
-        settings.raw_dir,
-        method=settings.method,
+    run_id: str | None,
+) -> None:
+    """Refresh the merged, JSONL and per-method exports for one target."""
+    target = checkpoint.target(username)
+    groups = checkpoint.groups(username)
+    merged = build_target_payload(
+        target, groups, settings.raw_dir,
+        method=None, redact=settings.redact, run_id=run_id,
     )
-    write_target_json(output_path, payload)
+    write_target_json(target_json_path(settings.output_dir, username), merged)
+    write_target_jsonl(
+        target_jsonl_path(settings.output_dir, username), groups, settings.raw_dir,
+        username, redact=settings.redact,
+    )
+    for method in ("search", "history"):
+        payload = build_target_payload(
+            target, groups, settings.raw_dir,
+            method=method, redact=settings.redact, run_id=run_id,
+        )
+        if payload["totals"]["messages"]:
+            write_target_json(method_json_path(settings.output_dir, username, method), payload)
     logger.info(
-        "Output refreshed; messages=%d groups=%d",
-        payload["totals"]["messages"],
-        payload["totals"]["groups"],
+        "Outputs refreshed; messages=%d groups=%d", merged["totals"]["messages"], merged["totals"]["groups"],
     )
-    return payload
 
 
-async def collect_target(
+async def collect_targets(
     client: Any,
     checkpoint: Checkpoint,
     logger: logging.Logger,
     settings: Settings,
-    target_username: str,
-    output_path: Path | None = None,
+    usernames: list[str],
+    *,
+    run_id: str | None = None,
 ) -> dict[str, Any]:
-    """Collect every pending group of one target, checkpointing after each page."""
-    target = checkpoint.target(target_username)
-    username = str(target["username"])
+    """Run one collection cycle over every requested target.
+
+    A failure is isolated to its target/group; the cycle always reaches the end
+    so a permanent run can retry only the unresolved work.
+    """
+    auth_error = False
+    processed = 0
+    for username in usernames:
+        try:
+            target = checkpoint.target(username)
+        except CheckpointError:
+            continue
+        status = str(target.get("status") or "pending")
+        if status == "skipped":
+            continue
+        if status == "success" and not settings.refresh:
+            continue
+        processed += 1
+        logger.info("Target started; progress=%d/%d", processed, len(usernames))
+        try:
+            await _collect_target(client, checkpoint, logger, settings, username, run_id)
+        except CollectionError as exc:
+            if exc.code == "auth_error":
+                auth_error = True
+            checkpoint.update_target(
+                username, status="failed", reason_code=exc.code, finished_at=_now(),
+            )
+            logger.error("Target failed; code=%s", exc.code)
+        except Exception as exc:  # noqa: BLE001 - one target must not stop the batch
+            code = _rpc_error_code(exc)
+            if code == "auth_error":
+                auth_error = True
+            checkpoint.update_target(
+                username, status="failed", reason_code=code, finished_at=_now(),
+            )
+            logger.error("Target failed; code=%s type=%s", code, type(exc).__name__)
+        _write_outputs(checkpoint, settings, logger, username, run_id)
+        if auth_error:
+            logger.critical("Authentication failed; ending this cycle")
+            break
+
+    global_summary = checkpoint.global_summary()
+    summary = {
+        "targets": len(checkpoint.targets()),
+        "success": global_summary.get("success", 0),
+        "failed": global_summary.get("failed", 0),
+        "pending": global_summary.get("pending", 0) + global_summary.get("in_progress", 0),
+        "skipped": global_summary.get("skipped", 0),
+        "messages": sum(int(group.get("collected", 0) or 0) for target in checkpoint.targets()
+                        for group in target.get("groups", [])),
+        "auth_error": auth_error,
+    }
+    logger.info(
+        "Cycle finished; targets=%d success=%d failed=%d pending=%d skipped=%d messages=%d",
+        summary["targets"], summary["success"], summary["failed"], summary["pending"],
+        summary["skipped"], summary["messages"],
+    )
+    return summary
+
+
+async def _collect_target(
+    client: Any,
+    checkpoint: Checkpoint,
+    logger: logging.Logger,
+    settings: Settings,
+    username: str,
+    run_id: str | None,
+) -> None:
+    target = checkpoint.target(username)
+    group_hints = [int(group.get("group_id", 0) or 0) for group in checkpoint.groups(username)]
+
     if not target.get("uid"):
         logger.info("Resolving target profile")
         resolved = await resolve_target(
-            client, username,
-            timeout=settings.rpc_timeout,
-            group_hints=[int(group.get("group_id", 0) or 0) for group in checkpoint.groups(username)],
+            client, username, timeout=settings.rpc_timeout, group_hints=group_hints,
         )
         checkpoint.update_target(
             username,
             uid=resolved.uid,
+            access_hash=resolved.access_hash,
             identifier_type="numeric" if is_numeric_identifier(username) else "username",
             match_method=resolved.method,
-            method=settings.method,
+            status="in_progress",
+            reason_code=None,
+            started_at=target.get("started_at") or _now(),
         )
         logger.info("Target resolved; method=%s", resolved.method)
-    elif target.get("method") and target.get("method") != settings.method:
-        logger.warning(
-            "Collection strategy changed; method=%s previous=%s",
-            settings.method, target.get("method"),
-        )
-        checkpoint.update_target(username, method=settings.method)
-
-    if output_path is None:
-        output_path = target_json_path(settings.output_dir, username)
 
     groups = checkpoint.groups(username)
+    if not groups:
+        checkpoint.update_target(username, status="skipped", reason_code="no_groups", finished_at=_now())
+        return
+
+    checkpoint.update_target(
+        username, status="in_progress", reason_code=None,
+        started_at=target.get("started_at") or _now(),
+    )
+
     pending = checkpoint.pending_groups(username)
-    logger.info(
-        "Collection started; groups=%d resolved=%d pending=%d",
-        len(groups), len(groups) - len(pending), len(pending),
-    )
-
-    stop_run = False
-    for sequence, group in enumerate(pending, 1):
+    for index, group in enumerate(pending, 1):
         group_id = int(group.get("group_id", 0) or 0)
-        logger.info("Group started; progress=%d/%d group=%d", sequence, len(pending), group_id)
-        attempts = int(group.get("attempts", 0) or 0)
-        run_attempt = 0
-        while True:
-            attempts += 1
-            run_attempt += 1
-            checkpoint.update_group(
-                username, group_id,
-                status="in_progress",
-                attempts=attempts,
-                reason_code=None,
-                started_at=group.get("started_at") or _now(),
-            )
-            try:
-                await _collect_group(client, checkpoint, logger, settings, username, group_id)
-            except CollectionError as exc:
-                reason = exc.code
-                if reason in TRANSIENT_CODES and run_attempt <= settings.max_retries:
-                    delay = settings.retry_backoff * (2 ** max(0, run_attempt - 1))
-                    logger.warning(
-                        "Transient collection result; group=%d code=%s attempt=%d/%d wait=%.1fs",
-                        group_id, reason, run_attempt, settings.max_retries + 1, delay,
-                    )
-                    await asyncio.sleep(delay)
-                    continue
-                checkpoint.update_group(
-                    username, group_id,
-                    status="failed", reason_code=reason, finished_at=_now(),
-                )
-                logger.error("Group failed; group=%d code=%s", group_id, reason)
-                if reason == "auth_error":
-                    logger.critical("Collection paused: authentication failed")
-                    stop_run = True
-                break
-            except Exception as exc:  # noqa: BLE001 - per-group isolation is intentional
-                reason = _rpc_error_code(exc)
-                if _is_retryable(exc) and run_attempt <= settings.max_retries:
-                    delay = settings.retry_backoff * (2 ** max(0, run_attempt - 1))
-                    logger.warning(
-                        "Temporary RPC error; group=%d code=%s attempt=%d/%d wait=%.1fs",
-                        group_id, reason, run_attempt, settings.max_retries + 1, delay,
-                    )
-                    await asyncio.sleep(delay)
-                    if reason == "connection_error":
-                        try:
-                            await client.close()
-                            await client.connect()
-                            logger.info("Connection restored; group=%d", group_id)
-                        except Exception as reconnect_exc:  # noqa: BLE001 - next call reports it
-                            logger.warning("Reconnect failed; type=%s", type(reconnect_exc).__name__)
-                    continue
-                checkpoint.update_group(
-                    username, group_id,
-                    status="failed", reason_code=reason, finished_at=_now(),
-                )
-                logger.error("Group failed; group=%d code=%s type=%s", group_id, reason, type(exc).__name__)
-                if reason == "auth_error":
-                    logger.critical("Collection paused: authentication failed")
-                    stop_run = True
-                break
-            else:
-                record = checkpoint.group(username, group_id) or {}
-                checkpoint.update_group(
-                    username, group_id,
-                    status="success", reason_code=None, finished_at=_now(),
-                )
-                logger.info(
-                    "Group done; progress=%d/%d group=%d messages=%d pages=%d",
-                    sequence, len(pending), group_id,
-                    int(record.get("collected", 0) or 0),
-                    int(record.get("pages", 0) or 0),
-                )
-                break
+        logger.info("Group started; progress=%d/%d group=%d", index, len(pending), group_id)
+        await _collect_group(client, checkpoint, logger, settings, username, group_id, run_id)
+        _write_outputs(checkpoint, settings, logger, username, run_id)
 
-        _write_output(checkpoint, logger, settings, username, output_path)
-        if stop_run:
-            break
-        if settings.request_delay:
-            await asyncio.sleep(settings.request_delay)
-
-    payload = _write_output(checkpoint, logger, settings, username, output_path)
-    summary = checkpoint.summary(username)
-    truncated = sum(1 for group in checkpoint.groups(username) if group.get("truncated"))
-    result = {
-        "groups": len(groups),
-        "success": summary.get("success", 0),
-        "failed": summary.get("failed", 0),
-        "pending": summary.get("pending", 0) + summary.get("in_progress", 0),
-        "truncated": truncated,
-        "messages": payload["totals"]["messages"],
-        "output": str(output_path),
-    }
-    logger.info(
-        "Collection finished; groups=%d success=%d failed=%d pending=%d truncated=%d messages=%d",
-        result["groups"], result["success"], result["failed"], result["pending"],
-        result["truncated"], result["messages"],
-    )
-    return result
+    groups = checkpoint.groups(username)
+    statuses = [str(group.get("status") or "pending") for group in groups]
+    if all(status == "success" for status in statuses):
+        checkpoint.update_target(
+            username, status="success", reason_code=None, finished_at=_now(),
+        )
+        logger.info("Target done; groups=%d", len(groups))
+    elif any(status == "failed" for status in statuses):
+        reason = next(
+            (group.get("reason_code") for group in groups if group.get("status") == "failed"),
+            "group_failed",
+        )
+        checkpoint.update_target(username, status="failed", reason_code=reason, finished_at=_now())
+        logger.warning("Target incomplete; failed_groups=%d", statuses.count("failed"))
+    else:
+        checkpoint.update_target(username, status="pending", reason_code=None)
 
 
 async def _collect_group(
@@ -259,8 +266,129 @@ async def _collect_group(
     settings: Settings,
     username: str,
     group_id: int,
+    run_id: str | None,
 ) -> None:
-    """Collect one group page by page, persisting every page before continuing."""
+    """Collect one group, switching to the fallback method when needed."""
+    methods = method_sequence(settings)
+    last_reason: str | None = None
+    tried = list((checkpoint.group(username, group_id) or {}).get("methods_tried") or [])
+
+    for method in methods:
+        if method not in tried:
+            tried.append(method)
+        attempts = int((checkpoint.group(username, group_id) or {}).get("attempts", 0) or 0)
+        run_attempt = 0
+        stop_methods = False
+        while True:
+            attempts += 1
+            run_attempt += 1
+            record = checkpoint.group(username, group_id) or {}
+            switching = record.get("method_used") != method
+            checkpoint.update_group(
+                username, group_id,
+                status="in_progress",
+                attempts=attempts,
+                methods_tried=tried,
+                primary_method=settings.method,
+                method_used=method,
+                reason_code=None,
+                started_at=record.get("started_at") or _now(),
+                load_more_state=None if switching else record.get("load_more_state"),
+                before_date=None if switching else record.get("before_date"),
+            )
+            try:
+                added = await _collect_group_pages(
+                    client, checkpoint, logger, settings,
+                    username, group_id, method, run_id,
+                )
+            except CollectionError as exc:
+                reason = exc.code
+                last_reason = reason
+                if reason == "auth_error":
+                    raise
+                if reason in TRANSIENT_CODES and run_attempt <= settings.max_retries:
+                    delay = settings.retry_backoff * (2 ** max(0, run_attempt - 1))
+                    logger.warning(
+                        "Transient collection result; group=%d method=%s code=%s attempt=%d/%d wait=%.1fs",
+                        group_id, method, reason, run_attempt, settings.max_retries + 1, delay,
+                    )
+                    await asyncio.sleep(delay)
+                    continue
+                logger.warning(
+                    "Method failed; group=%d method=%s code=%s", group_id, method, reason,
+                )
+                if reason in NON_FALLBACK_CODES:
+                    stop_methods = True
+                break
+            except Exception as exc:  # noqa: BLE001 - per-group isolation is intentional
+                reason = _rpc_error_code(exc)
+                last_reason = reason
+                if reason == "auth_error":
+                    raise
+                if _is_retryable(exc) and run_attempt <= settings.max_retries:
+                    delay = settings.retry_backoff * (2 ** max(0, run_attempt - 1))
+                    logger.warning(
+                        "Temporary RPC error; group=%d method=%s code=%s attempt=%d/%d wait=%.1fs",
+                        group_id, method, reason, run_attempt, settings.max_retries + 1, delay,
+                    )
+                    await asyncio.sleep(delay)
+                    if reason == "connection_error":
+                        try:
+                            await client.close()
+                            await client.connect()
+                            logger.info("Connection restored; group=%d", group_id)
+                        except Exception as reconnect_exc:  # noqa: BLE001
+                            logger.warning("Reconnect failed; type=%s", type(reconnect_exc).__name__)
+                    continue
+                logger.warning(
+                    "Method failed; group=%d method=%s code=%s type=%s",
+                    group_id, method, reason, type(exc).__name__,
+                )
+                break
+            else:
+                total = int((checkpoint.group(username, group_id) or {}).get("collected", 0) or 0)
+                if added > 0 or method == methods[-1] or not settings.fallback:
+                    checkpoint.update_group(
+                        username, group_id,
+                        status="success",
+                        reason_code=None,
+                        method_used=method,
+                        finished_at=_now(),
+                    )
+                    logger.info(
+                        "Group done; group=%d method=%s messages=%d pages=%d",
+                        group_id, method, total,
+                        int((checkpoint.group(username, group_id) or {}).get("pages", 0) or 0),
+                    )
+                    return
+                logger.warning(
+                    "No messages via %s; trying fallback method; group=%d", method, group_id,
+                )
+                last_reason = "no_messages"
+                break
+        if stop_methods:
+            break
+
+    checkpoint.update_group(
+        username, group_id,
+        status="failed",
+        reason_code=last_reason or "no_messages",
+        finished_at=_now(),
+    )
+    logger.error("Group failed; group=%d code=%s", group_id, last_reason or "no_messages")
+
+
+async def _collect_group_pages(
+    client: Any,
+    checkpoint: Checkpoint,
+    logger: logging.Logger,
+    settings: Settings,
+    username: str,
+    group_id: int,
+    method: str,
+    run_id: str | None,
+) -> int:
+    """Collect one group with one method, returning how many messages were added."""
     record = checkpoint.group(username, group_id)
     if record is None:
         raise CheckpointError("Checkpoint does not contain this group.")
@@ -280,26 +408,32 @@ async def _collect_group(
 
     target = checkpoint.target(username)
     sender_uid = int(target.get("uid", 0) or 0)
+    sender_hash = int(target.get("access_hash", 0) or 0)
     if sender_uid <= 0:
         raise CollectionError("The target profile was not resolved.", "target_unresolved")
 
     raw_path = raw_messages_path(settings.raw_dir, username, group_id)
     seen = {int(item.get("rid", 0) or 0) for item in read_messages(raw_path)}
 
-    # ``collect_target`` marks the group in_progress before this call, so the
-    # stored page count (not the status) tells us whether there is progress.
     resuming = int(record.get("pages", 0) or 0) > 0
-    method = settings.method
     state = decode_state(record.get("load_more_state")) if (resuming and method == "search") else None
     before_date = record.get("before_date") if (resuming and method == "history") else None
     if not resuming and method == "history" and settings.from_date:
-        # Start scanning at FROM_DATE instead of the newest message.
         before_date = int(settings.from_date)
+    stop_at = 0
+    if settings.refresh and method == "history" and record.get("newest_date"):
+        # Incremental crawl: stop once the previously known newest message is reached.
+        stop_at = int(record.get("newest_date") or 0)
+        before_date = None
+
     pages = int(record.get("pages", 0) or 0)
     collected = int(record.get("collected", 0) or 0)
     reported_total = int(record.get("reported_total", 0) or 0)
     scanned = int(record.get("scanned", 0) or 0)
+    newest = int(record.get("newest_date", 0) or 0)
+    oldest = int(record.get("oldest_date", 0) or 0)
     empty_streak = 0
+    added_total = 0
 
     while True:
         if method == "history":
@@ -312,6 +446,7 @@ async def _collect_group(
                 limit=settings.page_size,
                 timeout=settings.rpc_timeout,
                 since_date=settings.since_date,
+                sender_access_hash=sender_hash,
             )
         else:
             page = await search_page(
@@ -321,6 +456,9 @@ async def _collect_group(
                 sender_uid=sender_uid,
                 load_more_state=state,
                 timeout=settings.rpc_timeout,
+                from_date=settings.from_date,
+                since_date=settings.since_date,
+                sender_access_hash=sender_hash,
             )
 
         fresh = [
@@ -329,10 +467,16 @@ async def _collect_group(
         ]
         append_messages(raw_path, fresh)
         seen.update(int(message.get("rid", 0) or 0) for message in fresh)
+        added_total += len(fresh)
         collected += len(fresh)
         scanned += page.raw_entries
         pages += 1
         empty_streak = 0 if fresh else empty_streak + 1
+        for message in fresh:
+            date_value = int(message.get("date", 0) or 0)
+            if date_value:
+                newest = max(newest, date_value)
+                oldest = date_value if not oldest else min(oldest, date_value)
         if page.reported_total:
             reported_total = page.reported_total
         if method == "history":
@@ -355,42 +499,42 @@ async def _collect_group(
             reported_total=reported_total,
             pages=pages,
             scanned=scanned,
-            method_used=method,
+            newest_date=newest or None,
+            oldest_date=oldest or None,
             load_more_state=encode_state(state) if method == "search" else None,
             before_date=before_date if method == "history" else None,
             truncated=truncated,
         )
         logger.info(
-            "Page collected; group=%d page=%d new=%d total=%d scanned=%d reported=%d skipped=%d raw=%d oldest=%s",
-            group_id, pages, len(fresh), collected, scanned, reported_total,
-            page.skipped, page.raw_entries, _iso_date(before_date),
+            "Page collected; group=%d method=%s page=%d new=%d total=%d scanned=%d oldest=%s",
+            group_id, method, pages, len(fresh), collected, scanned,
+            _iso_date(page.oldest_date or before_date),
         )
         if pages % 25 == 0:
             logger.info(
-                "Scan progress; group=%d pages=%d scanned=%d collected=%d oldest=%s",
-                group_id, pages, scanned, collected, _iso_date(before_date),
+                "Scan progress; group=%d method=%s pages=%d scanned=%d collected=%d oldest=%s",
+                group_id, method, pages, scanned, collected, _iso_date(oldest),
             )
 
         if truncated:
-            if settings.empty_page_limit and empty_streak >= settings.empty_page_limit:
-                logger.warning(
-                    "No new messages in %d consecutive pages; stopping; group=%d scanned=%d collected=%d",
-                    empty_streak, group_id, scanned, collected,
-                )
-            else:
-                logger.warning(
-                    "Collection stopped at a configured cap; group=%d pages=%d total=%d",
-                    group_id, pages, collected,
-                )
-            return
+            logger.warning(
+                "Collection stopped at a configured cap; group=%d pages=%d total=%d",
+                group_id, pages, collected,
+            )
+            return added_total
         if method == "history":
             if not page.before_date:
-                return
-        elif not page.next_state:
-            return
+                return added_total
+            if stop_at and page.oldest_date and page.oldest_date <= stop_at:
+                logger.info("Incremental crawl reached the previous newest message; group=%d", group_id)
+                return added_total
+        else:
+            if not page.next_state:
+                return added_total
+            if settings.since_date and page.oldest_date and page.oldest_date < int(settings.since_date):
+                return added_total
         if page.raw_entries == 0:
-            # Defensive: a cursor without new entries would otherwise loop.
             logger.warning("Empty page with a cursor; stopping group=%d", group_id)
-            return
+            return added_total
         if settings.request_delay:
             await asyncio.sleep(settings.request_delay)

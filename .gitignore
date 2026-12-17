@@ -410,3 +410,4 @@ $RECYCLE.BIN/
 !/phases/03-collection/input/
 !/phases/03-collection/input/README.md
 !/phases/03-collection/input/common_groups.sample.json
+!/phases/03-collection/input/users.sample.txt

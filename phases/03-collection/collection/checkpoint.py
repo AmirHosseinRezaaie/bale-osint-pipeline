@@ -1,4 +1,4 @@
-"""Atomic, resumable per-target/per-group collection checkpoint."""
+"""Atomic, resumable multi-target/per-group collection checkpoint."""
 from __future__ import annotations
 
 import base64
@@ -12,8 +12,9 @@ from typing import Any
 
 from .input_loader import Phase2Input
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 PENDING_STATUSES = {"pending", "in_progress", "failed"}
+TARGET_PENDING_STATUSES = {"pending", "in_progress", "failed"}
 
 
 class CheckpointError(RuntimeError):
@@ -74,25 +75,44 @@ class Checkpoint:
         cls,
         path: Path,
         source: Phase2Input,
-        target: str,
+        usernames: list[str],
+        *,
         resume: bool = True,
+        allow_input_change: bool = False,
+        refresh: bool = False,
+        users_file: str | None = None,
+        run_id: str | None = None,
     ) -> "Checkpoint":
         path = path.expanduser().resolve()
         if path.exists() and resume:
-            payload = cls._load_existing(path)
-            cls._validate(payload, source, target)
+            payload = cls._migrate(cls._load_existing(path))
+            cls._prepare(
+                payload, source, usernames,
+                allow_input_change=allow_input_change,
+                users_file=users_file,
+            )
+            if refresh:
+                cls._mark_refresh(payload)
             payload["updated_at"] = _now()
-            return cls(path, payload)
+            instance = cls(path, payload)
+            instance.save()
+            return instance
 
-        record = source.record_for(target)
         payload = {
             "schema_version": SCHEMA_VERSION,
             "created_at": _now(),
             "updated_at": _now(),
+            "run_id": run_id,
             "input_file": source.path.name,
             "input_sha256": source.sha256,
-            "targets": [cls._new_target(record.username, record.groups)],
+            "users_file": users_file,
+            "targets": [],
         }
+        for username in usernames:
+            if source.has_user(username):
+                payload["targets"].append(cls._target_for(source, username))
+            else:
+                payload["targets"].append(cls._skipped_target(username))
         instance = cls(path, payload)
         instance.save()
         return instance
@@ -107,66 +127,194 @@ class Checkpoint:
             raise CheckpointError("Checkpoint root must be a JSON object.")
         return payload
 
-    @staticmethod
-    def _validate(payload: dict[str, Any], source: Phase2Input, target: str) -> None:
-        if payload.get("schema_version") != SCHEMA_VERSION:
+    @classmethod
+    def _migrate(cls, payload: dict[str, Any]) -> dict[str, Any]:
+        version = payload.get("schema_version")
+        if version not in {1, SCHEMA_VERSION}:
             raise CheckpointError("Unsupported checkpoint schema version.")
-        if payload.get("input_sha256") != source.sha256:
-            raise CheckpointError(
-                "Phase 02 export differs from the saved checkpoint; "
-                "use --reset-checkpoint to start over."
-            )
+        payload.setdefault("run_id", None)
+        payload.setdefault("users_file", None)
         targets = payload.get("targets")
         if not isinstance(targets, list) or not all(isinstance(item, dict) for item in targets):
             raise CheckpointError("Checkpoint targets are missing or malformed.")
-        current = next(
-            (item for item in targets if str(item.get("username", "")).casefold() == target.casefold()),
-            None,
-        )
-        if current is None:
-            raise CheckpointError("Checkpoint does not contain this target; use --reset-checkpoint.")
-        groups = current.get("groups")
-        if not isinstance(groups, list) or not all(isinstance(item, dict) for item in groups):
-            raise CheckpointError("Checkpoint groups are missing or malformed.")
-        expected = {group.group_id for group in source.groups_for(target)}
-        saved = {int(item.get("group_id", 0) or 0) for item in groups}
-        if expected != saved:
-            raise CheckpointError(
-                "Checkpoint groups do not match the Phase 02 export; use --reset-checkpoint."
-            )
+        for target in targets:
+            target.setdefault("status", cls._derive_target_status(target))
+            target.setdefault("reason_code", None)
+            target.setdefault("attempts", 0)
+            target.setdefault("started_at", None)
+            target.setdefault("finished_at", None)
+            target.setdefault("updated_at", _now())
+            groups = target.get("groups")
+            if not isinstance(groups, list):
+                raise CheckpointError("Checkpoint groups are missing or malformed.")
+            for group in groups:
+                group.setdefault("methods_tried", [])
+                group.setdefault("primary_method", None)
+                group.setdefault("method_used", None)
+                group.setdefault("newest_date", None)
+                group.setdefault("oldest_date", None)
+                group.setdefault("scanned", 0)
+                group.setdefault("truncated", False)
+                group.setdefault("load_more_state", None)
+                group.setdefault("before_date", None)
+        payload["schema_version"] = SCHEMA_VERSION
+        return payload
 
     @staticmethod
-    def _new_target(username: str, groups: list[Any]) -> dict[str, Any]:
+    def _derive_target_status(target: dict[str, Any]) -> str:
+        groups = target.get("groups") or []
+        if not groups:
+            return "skipped"
+        statuses = {str(group.get("status", "pending")) for group in groups}
+        if statuses <= {"success"}:
+            return "success"
+        if "pending" in statuses or "in_progress" in statuses:
+            return "pending"
+        return "failed"
+
+    @classmethod
+    def _prepare(
+        cls,
+        payload: dict[str, Any],
+        source: Phase2Input,
+        usernames: list[str],
+        *,
+        allow_input_change: bool,
+        users_file: str | None,
+    ) -> None:
+        saved_sha = payload.get("input_sha256")
+        if saved_sha != source.sha256:
+            if not allow_input_change:
+                raise CheckpointError(
+                    "Phase 02 export differs from the saved checkpoint; "
+                    "use --reset-checkpoint or --allow-input-change."
+                )
+            payload["input_sha256"] = source.sha256
+            payload["input_file"] = source.path.name
+        payload["users_file"] = users_file or payload.get("users_file")
+
+        existing = {str(item.get("username", "")).casefold(): item for item in payload["targets"]}
+        for username in usernames:
+            key = username.casefold()
+            if key in existing:
+                target = existing[key]
+                if not source.has_user(username):
+                    continue
+                cls._merge_groups(target, source, username, allow_input_change)
+                continue
+            if not source.has_user(username):
+                payload["targets"].append(cls._skipped_target(username))
+                continue
+            target = cls._target_for(source, username)
+            payload["targets"].append(target)
+            existing[key] = target
+
+    @classmethod
+    def _merge_groups(
+        cls,
+        target: dict[str, Any],
+        source: Phase2Input,
+        username: str,
+        allow_input_change: bool,
+    ) -> None:
+        expected = {group.group_id: group for group in source.groups_for(username)}
+        saved = {int(item.get("group_id", 0) or 0): item for item in target.get("groups", [])}
+        if set(expected) == set(saved):
+            return
+        if not allow_input_change:
+            raise CheckpointError(
+                "Checkpoint groups do not match the Phase 02 export; "
+                "use --reset-checkpoint or --allow-input-change."
+            )
+        for group_id, ref in expected.items():
+            if group_id not in saved:
+                target["groups"].append(cls._new_group(ref))
+        target["updated_at"] = _now()
+
+    @staticmethod
+    def _mark_refresh(payload: dict[str, Any]) -> None:
+        for target in payload.get("targets", []):
+            if target.get("status") in {"success", "skipped"}:
+                target["status"] = "pending"
+                target["reason_code"] = None
+                target["finished_at"] = None
+                target["updated_at"] = _now()
+            for group in target.get("groups", []):
+                if group.get("status") != "success":
+                    continue
+                group.update({
+                    "status": "pending",
+                    "reason_code": None,
+                    "truncated": False,
+                    "pages": 0,
+                    "scanned": 0,
+                    "load_more_state": None,
+                    "before_date": None,
+                    "finished_at": None,
+                    "updated_at": _now(),
+                })
+
+    @classmethod
+    def _target_for(cls, source: Phase2Input, username: str) -> dict[str, Any]:
+        record = source.record_for(username)
+        return {
+            "username": record.username,
+            "uid": None,
+            "identifier_type": None,
+            "match_method": None,
+            "access_hash": 0,
+            "status": "pending",
+            "reason_code": None,
+            "attempts": 0,
+            "started_at": None,
+            "finished_at": None,
+            "updated_at": _now(),
+            "groups": [cls._new_group(group) for group in record.groups],
+        }
+
+    @staticmethod
+    def _skipped_target(username: str) -> dict[str, Any]:
         return {
             "username": username,
             "uid": None,
             "identifier_type": None,
             "match_method": None,
+            "access_hash": 0,
+            "status": "skipped",
+            "reason_code": "not_in_phase2",
+            "attempts": 0,
+            "started_at": None,
+            "finished_at": None,
             "updated_at": _now(),
-            "groups": [
-                {
-                    "group_id": group.group_id,
-                    "title": group.title,
-                    "access_hash": group.access_hash,
-                    "members_count": group.members_count,
-                    "is_member": group.is_member,
-                    "status": "pending",
-                    "collected": 0,
-                    "reported_total": 0,
-                    "pages": 0,
-                    "scanned": 0,
-                    "method_used": None,
-                    "load_more_state": None,
-                    "before_date": None,
-                    "attempts": 0,
-                    "reason_code": None,
-                    "truncated": False,
-                    "started_at": None,
-                    "finished_at": None,
-                    "updated_at": _now(),
-                }
-                for group in groups
-            ],
+            "groups": [],
+        }
+
+    @staticmethod
+    def _new_group(group: Any) -> dict[str, Any]:
+        return {
+            "group_id": group.group_id,
+            "title": group.title,
+            "access_hash": group.access_hash,
+            "members_count": group.members_count,
+            "is_member": group.is_member,
+            "status": "pending",
+            "collected": 0,
+            "reported_total": 0,
+            "pages": 0,
+            "scanned": 0,
+            "methods_tried": [],
+            "primary_method": None,
+            "method_used": None,
+            "newest_date": None,
+            "oldest_date": None,
+            "load_more_state": None,
+            "before_date": None,
+            "attempts": 0,
+            "reason_code": None,
+            "truncated": False,
+            "started_at": None,
+            "finished_at": None,
+            "updated_at": _now(),
         }
 
     # ------------------------------------------------------------------ #
@@ -180,6 +328,9 @@ class Checkpoint:
     # ------------------------------------------------------------------ #
     # Accessors
     # ------------------------------------------------------------------ #
+
+    def targets(self) -> list[dict[str, Any]]:
+        return list(self.payload.get("targets", []))
 
     def target(self, username: str) -> dict[str, Any]:
         for item in self.payload.get("targets", []):
@@ -197,10 +348,15 @@ class Checkpoint:
         )
 
     def pending_groups(self, username: str) -> list[dict[str, Any]]:
-        # Failed and interrupted groups are deliberately retried on resume.
         return [
             item for item in self.groups(username)
             if item.get("status") in PENDING_STATUSES
+        ]
+
+    def pending_targets(self) -> list[dict[str, Any]]:
+        return [
+            item for item in self.targets()
+            if item.get("status") in TARGET_PENDING_STATUSES and item.get("groups")
         ]
 
     def update_target(self, username: str, **changes: Any) -> None:
@@ -220,6 +376,13 @@ class Checkpoint:
     def summary(self, username: str) -> dict[str, int]:
         counts: dict[str, int] = {}
         for item in self.groups(username):
+            status = str(item.get("status", "unknown"))
+            counts[status] = counts.get(status, 0) + 1
+        return counts
+
+    def global_summary(self) -> dict[str, int]:
+        counts: dict[str, int] = {}
+        for item in self.targets():
             status = str(item.get("status", "unknown"))
             counts[status] = counts.get(status, 0) + 1
         return counts

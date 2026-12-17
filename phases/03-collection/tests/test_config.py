@@ -91,6 +91,10 @@ class ConfigTests(unittest.TestCase):
             ("SINCE_DATE", "2023-13-01"),
             ("FROM_DATE", "yesterday"),
             ("EMPTY_PAGE_LIMIT", "-1"),
+            ("CYCLE_DELAY_SECONDS", "-1"),
+            ("MAX_CYCLES", "-1"),
+            ("RETENTION_DAYS", "-1"),
+            ("REDACT", "password"),
         ]
         for key, value in cases:
             with self.subTest(key=key, value=value):
@@ -125,6 +129,42 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(settings.page_size, 40)
         self.assertEqual(settings.max_pages, 0)
         self.assertEqual(settings.request_delay, 0.0)
+
+    def test_defaults_keep_batch_mode_safe(self):
+        settings = Settings()
+        self.assertIsNone(settings.users_file)
+        self.assertTrue(settings.fallback)
+        self.assertFalse(settings.refresh)
+        self.assertFalse(settings.watch)
+        self.assertEqual(settings.cycle_delay, 60.0)
+        self.assertEqual(settings.max_cycles, 0)
+        self.assertFalse(settings.allow_input_change)
+        self.assertEqual(settings.redact, ())
+        self.assertEqual(settings.retention_days, 0)
+
+    def test_batch_and_resilience_settings_are_loaded(self):
+        env = {
+            "USERS_FILE": "input/users.txt",
+            "FALLBACK_HISTORY": "false",
+            "REFRESH": "true",
+            "WATCH": "true",
+            "CYCLE_DELAY_SECONDS": "15",
+            "MAX_CYCLES": "3",
+            "ALLOW_INPUT_CHANGE": "true",
+            "REDACT": "phone, url",
+            "RETENTION_DAYS": "7",
+        }
+        with patch.dict(os.environ, env, clear=True), patch("collection.config.load_dotenv"):
+            settings = Settings.from_environment()
+        self.assertEqual(settings.users_file, (BASE_DIR / "input/users.txt").resolve())
+        self.assertFalse(settings.fallback)
+        self.assertTrue(settings.refresh)
+        self.assertTrue(settings.watch)
+        self.assertEqual(settings.cycle_delay, 15)
+        self.assertEqual(settings.max_cycles, 3)
+        self.assertTrue(settings.allow_input_change)
+        self.assertEqual(settings.redact, ("phone", "url"))
+        self.assertEqual(settings.retention_days, 7)
 
     def test_token_is_saved_and_loaded_for_this_phase_only(self):
         with tempfile.TemporaryDirectory() as directory:

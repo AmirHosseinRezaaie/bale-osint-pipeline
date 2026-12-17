@@ -1,0 +1,5 @@
+# Sample users file — replace these with your own targets.
+# One username per line; blank lines and lines starting with # are ignored.
+@sample_user_01
+sample_user_02
+sample_user_03
