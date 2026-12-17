@@ -19,6 +19,7 @@ class GifAsset:
     caption: str
     gif: Path
     webm: Path | None = None
+    sticker: Path | None = None
 
     def exists(self) -> bool:
         return self.gif.is_file()
@@ -42,9 +43,11 @@ def load_assets(assets_dir: Path) -> dict[str, GifAsset]:
         stem = key.replace("_", "-")
         gif = sticker_dir / f"{stem}.gif"
         webm = sticker_dir / f"{stem}.webm"
+        sticker = sticker_dir / f"{stem}.png"
         asset = GifAsset(
             key=key, label=label, emoji=emoji, caption=caption,
             gif=gif, webm=webm if webm.is_file() else None,
+            sticker=sticker if sticker.is_file() else None,
         )
         if not asset.exists():
             raise AssetError(f"Missing GIF asset: {gif}")

@@ -19,6 +19,8 @@ class AssetTests(unittest.TestCase):
             self.assertTrue(asset.gif.is_file(), asset.gif)
             self.assertIsNotNone(asset.webm)
             self.assertTrue(asset.webm.is_file(), asset.webm)
+            self.assertIsNotNone(asset.sticker)
+            self.assertTrue(asset.sticker.is_file(), asset.sticker)
 
     def test_text_matching_supports_labels_keys_and_numbers(self):
         assets = load_assets(ASSETS_DIR)

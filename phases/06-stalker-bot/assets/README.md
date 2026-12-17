@@ -11,6 +11,18 @@
 | `images/user-menu-example.jpg` | نمونهٔ منوی کاربر (مرجع طراحی) |
 | `images/stalk-menu-example.jpg` | نمونهٔ منوی استاک (مرجع طراحی) |
 
+## تصاویر استیکر
+
+این پنج PNG تصاویر بستهٔ استیکر **«استاکر بله | @persianstalker»** هستند. ارسال نهایی بات با `sendSticker` و `file_id` ذخیره‌شده انجام می‌شود (نه آپلود PNG و نه `sendPhoto`):
+
+| کلید | فایل استاندارد | نام اولیه |
+|---|---|---|
+| `welcome` | `stickers/welcome.png` | `1Wellcome.png` |
+| `search` | `stickers/search.png` | `2Search.png` |
+| `surprise` | `stickers/surprise.png` | `3Surprise.png` |
+| `success` | `stickers/success.png` | `4Success.png` |
+| `not_enough` | `stickers/not-enough.png` | `5notenough.png` |
+
 ## گیف‌ها
 
 | کلید | برچسب | فایل‌ها | زمان ارسال |

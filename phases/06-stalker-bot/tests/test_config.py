@@ -15,6 +15,7 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(settings.poll_timeout, 30)
         self.assertEqual(settings.assets_dir, BASE_DIR / "assets")
         self.assertIn("{token}", settings.api_base)
+        self.assertEqual(settings.state_dir, BASE_DIR / "state")
 
     def test_environment_values(self):
         env = {

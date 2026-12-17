@@ -15,6 +15,7 @@ __pycache__/
 # Private/runtime data
 logs/
 data/
+state/
 _backup/
 _notes/
 

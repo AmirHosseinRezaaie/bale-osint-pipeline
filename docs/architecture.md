@@ -164,6 +164,7 @@ status: JOINED | ALREADY_MEMBER | DRY_RUN | JOIN_NOT_CONFIRMED | INVITE_REQUIRED
 ```text
 input:  Bale bot updates (long polling) + BOT_TOKEN + assets/stickers
 output: welcome/menu messages + five state GIFs (sendAnimation → sendVideo → sendDocument)
+        + five stickers (sendSticker with stored file_id)
 future: Phase 02 groups + Phase 03 messages → stalk report
 ```
 

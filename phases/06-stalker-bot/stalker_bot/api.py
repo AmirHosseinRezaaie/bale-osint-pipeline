@@ -118,3 +118,9 @@ class BaleBotAPI:
             except BotAPIError as exc:
                 last_error = exc
         raise last_error or BotAPIError("sendGif failed")
+
+    def send_sticker(self, chat_id: int | str, file_id: str) -> Any:
+        """Send a sticker that already exists on Bale by its file_id."""
+        data: dict[str, Any] = {"chat_id": chat_id, "sticker": file_id}
+        self.last_send_method = "sendSticker"
+        return self._post("sendSticker", data=data)

@@ -77,6 +77,16 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(session.calls[-1]["data"]["caption"], "hi")
         self.assertEqual(api.last_send_method, "sendDocument")
 
+    def test_send_sticker_uses_a_saved_file_id(self):
+        session = FakeSession([FakeResponse({"ok": True, "result": {"message_id": 9}})])
+        api = BaleBotAPI(self.settings, session=session)
+        api.send_sticker(1, "stored-file-id")
+        self.assertEqual(session.calls[0]["url"].rsplit("/", 1)[-1], "sendSticker")
+        self.assertEqual(session.calls[0]["data"]["sticker"], "stored-file-id")
+        self.assertIsNone(session.calls[0]["files"])
+        self.assertNotIn("caption", session.calls[0]["data"])
+        self.assertEqual(api.last_send_method, "sendSticker")
+
 
 if __name__ == "__main__":
     unittest.main()
