@@ -1,0 +1,19 @@
+{
+  "sessions": [
+    {
+      "name": "session-01",
+      "token_file": "sessions/session-01.token",
+      "enabled": true
+    },
+    {
+      "name": "session-02",
+      "token_file": "sessions/session-02.token",
+      "enabled": true
+    },
+    {
+      "name": "session-03",
+      "token_file": "sessions/session-03.token",
+      "enabled": true
+    }
+  ]
+}

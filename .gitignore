@@ -427,3 +427,18 @@ $RECYCLE.BIN/
 !/phases/04-dispatcher/input/README.md
 !/phases/04-dispatcher/input/groups.sample.csv
 !/phases/04-dispatcher/input/sessions.sample.json
+
+# -----------------------------------------------------------------------------
+# 17. PUBLIC PHASE 05 — join manager (reviewed source/tests only)
+#     Real tokens, session manifests, checkpoints and progress stay private.
+# -----------------------------------------------------------------------------
+!/phases/05-join-manager/.gitignore
+!/phases/05-join-manager/.env.example
+!/phases/05-join-manager/requirements.txt
+!/phases/05-join-manager/join_manager/
+!/phases/05-join-manager/join_manager/*.py
+!/phases/05-join-manager/tests/
+!/phases/05-join-manager/tests/*.py
+!/phases/05-join-manager/input/
+!/phases/05-join-manager/input/README.md
+!/phases/05-join-manager/input/sessions.sample.json

@@ -94,7 +94,7 @@ bale-osint-pipeline/
     └── 05-join-manager/
 ```
 
-وضعیت انتشار: فازهای ۱ و ۲ پس از بازبینی منتشر شده‌اند و کد فازهای ۳ (Collection) و ۴ (Dispatcher) در ریپو قرار دارد. فاز ۵ فعلاً فقط قرارداد و مستندات دارد.
+وضعیت انتشار: فازهای ۱ و ۲ پس از بازبینی منتشر شده‌اند و کد فازهای ۳ (Collection)، ۴ (Dispatcher) و ۵ (Join Manager) در ریپو قرار دارد.
 
 ## قرارداد فاز ۱
 
@@ -142,6 +142,22 @@ capacity: min(session.max_groups or limit, limit) - reserved_slots
 - برنامه‌ریز هیچ توکنی نمی‌خواند و هیچ RPCای نمی‌فرستد؛ فقط صف قابل‌مصرف برای فازهای اجرا می‌سازد.
 - کمبود ظرفیت بدون `--allow-overflow` به `unassigned` و exit code غیرصفر منتهی می‌شود.
 - تشخیص کهنه‌شدن نقشه با اثر انگشت SHA-256 گروه‌ها/سشن‌ها و محدودیت‌ها (`--check`) انجام می‌شود.
+
+## قرارداد فاز ۵ — Join Manager (گام ۱: اجرای موازی)
+
+```text
+input:  dispatch_plan.json (Phase 04 contract) + sessions manifest + sessions/<name>.token
+output: join_checkpoint.json + progress.json + join_results.jsonl + failed_groups.csv
+workers: one per session (parallel), sequential inside each session
+status: JOINED | ALREADY_MEMBER | DRY_RUN | JOIN_NOT_CONFIRMED | INVITE_REQUIRED |
+        NOT_FOUND | RATE_LIMITED | TRANSIENT | AUTH_ERROR | UNCERTAIN
+```
+
+- فاز ۵ کد فاز ۰۴ را import نمی‌کند؛ قرارداد JSON نقشه، مرز یکپارچگی است.
+- هر گروه فقط یک نتیجهٔ نهایی دارد و checkpoint بعد از هر گروه اتمیک ذخیره می‌شود.
+- join با تأیید مستقل عضویت (`GetFullGroup`) پذیرفته می‌شود؛ پاسخ خالی/مبهم موفقیت نیست.
+- خطای احراز هویت فقط همان سشن را متوقف می‌کند؛ سایر سشن‌ها ادامه می‌دهند و کار ناتمام برای اجرای بعدی می‌ماند.
+- توکن‌ها فقط در حافظه و فایل‌های محلی `sessions/` هستند و در هیچ خروجی/لاگی نوشته نمی‌شوند.
 
 ## مرزهای آینده
 

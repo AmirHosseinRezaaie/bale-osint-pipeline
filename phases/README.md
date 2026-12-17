@@ -8,7 +8,7 @@
 | ۰۲ | [`02-common-groups`](02-common-groups/) | دریافت دسته‌ای گروه‌های مشترک از TXT/CSV/XLSX با checkpoint و resume | ✅ منتشرشده |
 | ۰۳ | [`03-collection`](03-collection/) | استخراج دسته‌ای پیام‌های کاربران با fallback، watch و checkpoint | 🚧 در حال توسعه (گام ۲) |
 | ۰۴ | [`04-dispatcher`](04-dispatcher/) | برنامه‌ریزی و توزیع گروه‌ها بین چند سشن با سقف ظرفیت | 🚧 در حال توسعه (گام ۱) |
-| ۰۵ | [`05-join-manager`](05-join-manager/) | سلامت سشن، صف جوین و محدودیت نرخ | 🗺️ طراحی |
+| ۰۵ | [`05-join-manager`](05-join-manager/) | اجرای موازی و دائمی جوین روی چند سشن با checkpoint | 🚧 در حال توسعه (گام ۱) |
 
 ## قرارداد مشترک فازها
 

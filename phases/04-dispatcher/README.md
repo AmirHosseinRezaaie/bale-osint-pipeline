@@ -166,6 +166,8 @@ python -m dispatcher --check
 
 `output/queues/<session>.jsonl` — هر خط یک گروه، آمادهٔ مصرف توسط فازهای اجرا. صف‌های سشن‌هایی که دیگر گروهی ندارند در هر اجرا پاک می‌شوند.
 
+> این صف‌ها و `dispatch_plan.json` ورودی [فاز ۰۵ — Join Manager](../05-join-manager/) هستند که آن‌ها را به‌صورت موازی روی سشن‌ها اجرا می‌کند.
+
 ### ۳) گزارش تخت
 
 `output/assignments.csv` با ستون‌های `session, group_key, group_id, username, title, origin` و ردیف‌های `<unassigned>`.
