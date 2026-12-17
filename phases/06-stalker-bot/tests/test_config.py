@@ -1,0 +1,55 @@
+import os
+import sys
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from stalker_bot.config import BASE_DIR, Settings
+
+
+class ConfigTests(unittest.TestCase):
+    def test_defaults(self):
+        settings = Settings()
+        self.assertEqual(settings.poll_timeout, 30)
+        self.assertEqual(settings.assets_dir, BASE_DIR / "assets")
+        self.assertIn("{token}", settings.api_base)
+
+    def test_environment_values(self):
+        env = {
+            "BOT_TOKEN": "123:abc",
+            "API_BASE": "https://example.test/bot{token}",
+            "POLL_TIMEOUT": "5",
+            "REQUEST_TIMEOUT": "10",
+            "ASSETS_DIR": "assets",
+            "LOG_LEVEL": "DEBUG",
+            "LOG_FILE": "logs/test.log",
+        }
+        with patch.dict(os.environ, env, clear=True), patch("stalker_bot.config.load_dotenv"):
+            settings = Settings.from_environment()
+        self.assertEqual(settings.bot_token, "123:abc")
+        self.assertEqual(settings.poll_timeout, 5)
+        self.assertEqual(settings.request_timeout, 10)
+        self.assertEqual(settings.log_level, "DEBUG")
+        self.assertEqual(settings.api_url(), "https://example.test/bot123:abc")
+
+    def test_missing_token_is_rejected_when_required(self):
+        with patch.dict(os.environ, {}, clear=True), patch("stalker_bot.config.load_dotenv"):
+            with self.assertRaises(ValueError):
+                Settings.from_environment()
+            settings = Settings.from_environment(require_token=False)
+        self.assertEqual(settings.bot_token, "")
+
+    def test_invalid_values(self):
+        for key, value in (("POLL_TIMEOUT", "-1"), ("REQUEST_TIMEOUT", "0"),
+                           ("LOG_LEVEL", "TRACE"), ("LOG_MAX_BYTES", "10")):
+            with self.subTest(key=key):
+                with patch.dict(os.environ, {key: value}, clear=True), \
+                        patch("stalker_bot.config.load_dotenv"):
+                    with self.assertRaises(ValueError):
+                        Settings.from_environment(require_token=False)
+
+
+if __name__ == "__main__":
+    unittest.main()

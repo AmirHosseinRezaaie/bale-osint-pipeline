@@ -1,0 +1,25 @@
+# Python virtual environment and local state
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Secrets and local configuration
+.env
+.env.*
+!.env.example
+*.token
+*.log
+
+# Private/runtime data
+logs/
+data/
+_backup/
+_notes/
+
+# IDE and OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

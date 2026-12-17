@@ -442,3 +442,23 @@ $RECYCLE.BIN/
 !/phases/05-join-manager/input/
 !/phases/05-join-manager/input/README.md
 !/phases/05-join-manager/input/sessions.sample.json
+
+# -----------------------------------------------------------------------------
+# 18. PUBLIC PHASE 06 — Stalker Bot (reviewed source/assets only)
+#     _backup/, .env, logs and real sessions stay local.
+# -----------------------------------------------------------------------------
+!/phases/06-stalker-bot/.gitignore
+!/phases/06-stalker-bot/.env.example
+!/phases/06-stalker-bot/requirements.txt
+!/phases/06-stalker-bot/stalker_bot/
+!/phases/06-stalker-bot/stalker_bot/*.py
+!/phases/06-stalker-bot/stalker_bot/services/
+!/phases/06-stalker-bot/stalker_bot/services/*.py
+!/phases/06-stalker-bot/tests/
+!/phases/06-stalker-bot/tests/*.py
+!/phases/06-stalker-bot/assets/
+!/phases/06-stalker-bot/assets/*.md
+!/phases/06-stalker-bot/assets/images/
+!/phases/06-stalker-bot/assets/images/*
+!/phases/06-stalker-bot/assets/stickers/
+!/phases/06-stalker-bot/assets/stickers/*

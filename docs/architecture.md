@@ -94,7 +94,7 @@ bale-osint-pipeline/
     └── 05-join-manager/
 ```
 
-وضعیت انتشار: فازهای ۱ تا ۵ پیاده‌سازی، تست و پس از بازبینی امنیتی منتشر شده‌اند. گام‌های پیشرفتهٔ فازهای ۳ تا ۵ در نقشهٔ راه آمده‌اند.
+وضعیت انتشار: فازهای ۱ تا ۵ پیاده‌سازی، تست و پس از بازبینی امنیتی منتشر شده‌اند و فاز ۶ (**Persian Stalker**) به‌عنوان محصول نهایی نسخهٔ اول در بله ارائه شده است. گام‌های پیشرفتهٔ فازهای ۳ تا ۵ در نقشهٔ راه آمده‌اند.
 
 ## قرارداد فاز ۱
 
@@ -158,6 +158,19 @@ status: JOINED | ALREADY_MEMBER | DRY_RUN | JOIN_NOT_CONFIRMED | INVITE_REQUIRED
 - join با تأیید مستقل عضویت (`GetFullGroup`) پذیرفته می‌شود؛ پاسخ خالی/مبهم موفقیت نیست.
 - خطای احراز هویت فقط همان سشن را متوقف می‌کند؛ سایر سشن‌ها ادامه می‌دهند و کار ناتمام برای اجرای بعدی می‌ماند.
 - توکن‌ها فقط در حافظه و فایل‌های محلی `sessions/` هستند و در هیچ خروجی/لاگی نوشته نمی‌شوند.
+
+## قرارداد فاز ۶ — Persian Stalker (نسخهٔ اول)
+
+```text
+input:  Bale bot updates (long polling) + BOT_TOKEN + assets/stickers
+output: welcome/menu messages + five state GIFs (sendAnimation → sendVideo → sendDocument)
+future: Phase 02 groups + Phase 03 messages → stalk report
+```
+
+- توکن بات فقط از `.env`/environment خوانده می‌شود و در `repr`، لاگ و خطا چاپ نمی‌شود.
+- ارسال گیف با زنجیرهٔ fallback انجام می‌شود و method موفق در `last_send_method` ثبت می‌شود.
+- دارایی‌های `assets/` عمومی‌اند؛ `_backup/`، `_notes/`، `logs/` و `.env` خارج از گیت می‌مانند.
+- نسخهٔ اول با `/start`، منوی دکمه‌ای و پنج گیف تست شده است؛ اتصال به فاز ۰۲/۰۳ گام بعدی است.
 
 ## مرزهای آینده
 

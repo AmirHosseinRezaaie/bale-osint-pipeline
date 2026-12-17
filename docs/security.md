@@ -49,6 +49,7 @@
 - لاگ فاز ۰۳ فقط `group_id`، روش، صفحه و شمارش‌ها را دارد؛ متن پیام، username و uid در آن نیست. checkpoint آن حاوی هدف/گروه‌های واقعی است و `output/` آن (JSON/JSONL/روش‌محور/raw) ignore می‌شود.
 - فاز ۰۴ هیچ توکنی نمی‌خواند؛ خروجی آن (`dispatch_plan.json`، `queues/`، `assignments.csv`) شامل شناسه/عنوان گروه است و `output/` آن ignore می‌شود.
 - فاز ۰۵ توکن هر سشن را فقط از `sessions/` می‌خواند و در هیچ لاگ، checkpoint، progress یا results نمی‌نویسد؛ `join_results.jsonl` و گزارش شکست‌ها بدون توکن‌اند.
+- فاز ۰۶ (Persian Stalker) توکن بات را فقط از `.env`/environment می‌خواند و آن را در `repr`، لاگ یا خطا چاپ نمی‌کند؛ دارایی‌های `assets/` عمومی‌اند و `_backup/`، `logs/` و `.env` خارج از گیت می‌مانند.
 
 ## چک‌لیست انتشار
 
@@ -83,6 +84,7 @@ git ls-files
 - فاز ۰۳ فقط `input/users.sample.txt` و `input/common_groups.sample.json` را allow می‌کند؛ `output/`، `logs/` و فایل‌های users واقعی ignore می‌مانند.
 - فاز ۰۴ فقط `input/groups.sample.csv` و `input/sessions.sample.json` را allow می‌کند؛ نقشه، صف‌ها و مانیفست واقعی ignore می‌مانند.
 - فاز ۰۵ فقط `input/sessions.sample.json` را allow می‌کند؛ `sessions/*.token`، مانیفست واقعی و `output/` ignore می‌مانند.
+- فاز ۰۶ فقط کد، تست، README، `.env.example` و `assets/` را allow می‌کند؛ `_backup/`، `logs/`، `.env` و توکن بات ignore می‌مانند.
 - همیشه `git add <path>` استفاده کنید، نه `git add .`.
 
 ## واکنش به نشت

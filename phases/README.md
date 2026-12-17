@@ -9,6 +9,23 @@
 | ۰۳ | [`03-collection`](03-collection/) | استخراج دسته‌ای پیام‌های کاربران با fallback، watch و checkpoint | ✅ پیاده‌سازی‌شده (گام ۲) |
 | ۰۴ | [`04-dispatcher`](04-dispatcher/) | برنامه‌ریزی و توزیع گروه‌ها بین چند سشن با سقف ظرفیت | ✅ پیاده‌سازی‌شده (گام ۱) |
 | ۰۵ | [`05-join-manager`](05-join-manager/) | اجرای موازی و دائمی جوین روی چند سشن با checkpoint | ✅ پیاده‌سازی‌شده (گام ۱) |
+| ۰۶ | [`06-stalker-bot`](06-stalker-bot/) | **Persian Stalker** — محصول نهایی بات بله برای استاک و گزارش | 🚀 محصول نهایی (نسخهٔ اول) |
+
+## 🚀 محصول نهایی: Persian Stalker
+
+<div align="center">
+
+<img src="06-stalker-bot/assets/images/detective.png" alt="Persian Stalker" width="120" />
+
+**🕵️‍♂️ استاکر فارسی · PERSIAN STALKER**<br>
+**`@persianstalker_bot`** در بله
+
+[![Open in Bale](https://img.shields.io/badge/🤖%20شروع%20در%20بله-%40persianstalker__bot-16A5A5?style=for-the-badge)](https://ble.ir/persianstalker_bot)
+
+</div>
+
+ابزار هوشمند جست‌وجو، جمع‌آوری و تحلیل ردپای دیجیتال در تلگرام؛ سریع، دقیق و کاربردی.<br>
+نسخهٔ اول شامل تجربهٔ خوش‌آمد اختصاصی، منوی دکمه‌ای و پنج گیف حالت است؛ **ارسال گیف‌ها روی بات تست و تأیید شده است.** مستندات کامل: [`06-stalker-bot/README.md`](06-stalker-bot/README.md)
 
 ## قرارداد مشترک فازها
 

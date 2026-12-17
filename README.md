@@ -8,6 +8,7 @@
 [![Status](https://img.shields.io/badge/STATUS-ACTIVE-0ea5e9?style=for-the-badge)](#-نقشهٔ-راه)
 [![Python](https://img.shields.io/badge/PYTHON-3.11%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)](#)
 [![Ethical](https://img.shields.io/badge/OSINT-ETHICAL-8b5cf6?style=for-the-badge)](#-امنیت-و-حریم-خصوصی)
+[![Bot](https://img.shields.io/badge/BALE-%40persianstalker__bot-16A5A5?style=for-the-badge)](https://ble.ir/persianstalker_bot)
 [![Stars](https://img.shields.io/github/stars/AmirHosseinRezaaie/bale-osint-pipeline?style=for-the-badge&color=f59e0b)](https://github.com/AmirHosseinRezaaie/bale-osint-pipeline/stargazers)
 [![Last commit](https://img.shields.io/github/last-commit/AmirHosseinRezaaie/bale-osint-pipeline?style=for-the-badge&color=64748b)](https://github.com/AmirHosseinRezaaie/bale-osint-pipeline/commits/main)
 
@@ -24,6 +25,52 @@
 > رصد افراد بدون رضایت، عضویت انبوه، اسپم، دورزدن محدودیت‌ها، فروش داده و نقض قوانین یا شرایط استفادهٔ بله در محدودهٔ این پروژه نیست.
 >
 > اگر داده‌ای را نمی‌توانید از یک صفحهٔ عمومی و با اجازهٔ صاحبش جمع کنید، این پروژه جای آن نیست. مسئولیت استفاده با شماست.
+
+---
+
+## 🚀 محصول نهایی: Persian Stalker
+
+<div align="center">
+
+<img src="phases/06-stalker-bot/assets/images/detective.png" alt="Persian Stalker" width="180" />
+
+### 🕵️‍♂️ استاکر فارسی · **PERSIAN STALKER**
+
+**ابزار هوشمند جست‌وجو، جمع‌آوری و تحلیل ردپای دیجیتال در تلگرام؛ سریع، دقیق و کاربردی.**
+
+[![Open in Bale](https://img.shields.io/badge/🤖%20شروع%20در%20بله-%40persianstalker__bot-16A5A5?style=for-the-badge)](https://ble.ir/persianstalker_bot)
+
+`@persianstalker_bot` · بله · **نسخهٔ اول محصول**
+
+✅ ارسال هر پنج گیف روی بات تست و تأیید شده است.
+
+</div>
+
+| 🕵️ هویت | ⚡ تجربه | 🔍 مأموریت |
+|:---:|:---:|:---:|
+| نام و برند اختصاصی **Persian Stalker** با تصویر پروفایل و خوش‌آمد اختصاصی | شروع سریع، منوی دکمه‌ای و پنج گیف حالت (خوش‌آمد، جست‌وجو، توقف، موفقیت، کمبود سکه) | جست‌وجوی ردپای دیجیتال، جمع‌آوری پیام‌های عمومی و نمایش یکپارچهٔ نتایج |
+
+<details>
+<summary><b>👋 متن خوش‌آمد بات را ببین</b></summary>
+
+```text
+👋 به *PERSIAN STALKER* خوش اومدی!
+
+🕵️‍♂️ اینجا ردپاها گم نمی‌شن!
+
+با Persian Stalker می‌تونی پیام‌های عمومی رو در گروه‌های تلگرام جست‌وجو کنی،
+ردپاهای دیجیتال رو پیدا کنی و اطلاعات به‌دست‌اومده رو یکجا بررسی کنی.
+
+⚡ سریع، هوشمند و یکپارچه.
+
+🔍 آماده‌ای جست‌وجو رو شروع کنی؟
+
+*Let's Find The Footprints!* 🖤
+```
+
+</details>
+
+مسیر محصول، مستندات و وضعیت فاز: [`phases/06-stalker-bot/`](phases/06-stalker-bot/) · [شروع در بله](https://ble.ir/persianstalker_bot)
 
 ---
 
@@ -61,10 +108,11 @@
 | **۰۳** | 📨 Collection | استخراج پیام، پروفایل و متادیتای عمومی | ✅ پیاده‌سازی‌شده (گام ۲: دسته‌ای و پایدار) |
 | **۰۴** | 🛰️ Dispatcher | توزیع کار بین چند سشن | ✅ پیاده‌سازی‌شده (گام ۱: برنامه‌ریز) |
 | **۰۵** | 🩺 Join Manager | اجرای موازی جوین روی چند سشن با checkpoint | ✅ پیاده‌سازی‌شده (گام ۱: اجرای موازی) |
-| **۰۶+** | 🧠 Analysis | تحلیل روابط، فعالیت و گزارش نهایی | 🗺️ چشم‌انداز |
+| **۰۶** | 🔮 Persian Stalker | محصول نهایی: بات بله برای استاک و گزارش | 🚀 محصول نهایی (نسخهٔ اول) |
+| **۰۷+** | 🧠 Analysis | تحلیل روابط، فعالیت و گزارش نهایی | 🗺️ چشم‌انداز |
 
 > [!NOTE]
-> این ریپو **مرحله‌ای** است: فازهای ۱ تا ۵ پیاده‌سازی، تست و منتشر شده‌اند. فازهای ۳ تا ۵ در گام‌های نخست مستندشده هستند و گام‌های پیشرفتهٔ آن‌ها (سلامت سشن، دیتابیس، محدودیت نرخ تطبیقی و تحلیل) در ادامهٔ نقشهٔ راه می‌آیند. هر فاز محیط مجازی، `.env` و توکن مستقل دارد و ورودی واقعی، checkpoint، لاگ و خروجی‌ها در Git قرار نمی‌گیرند.
+> این ریپو **مرحله‌ای** است: فازهای ۱ تا ۵ پیاده‌سازی، تست و منتشر شده‌اند و فاز ۶ با برند **Persian Stalker** به‌عنوان محصول نهایی (نسخهٔ اول) در بله ارائه شده است. فازهای ۳ تا ۵ در گام‌های نخست مستندشده هستند و گام‌های پیشرفتهٔ آن‌ها (سلامت سشن، دیتابیس، محدودیت نرخ تطبیقی و تحلیل) در ادامهٔ نقشهٔ راه می‌آیند. هر فاز محیط مجازی، `.env` و توکن مستقل دارد و ورودی واقعی، checkpoint، لاگ و خروجی‌ها در Git قرار نمی‌گیرند.
 
 ---
 
@@ -195,7 +243,8 @@ bale-osint-pipeline/
     ├── 02-common-groups/      ← ✅ فاز ۲
     ├── 03-collection/         ← ✅ پیاده‌سازی‌شده (استخراج دسته‌ای و پایدار)
     ├── 04-dispatcher/         ← ✅ پیاده‌سازی‌شده (برنامه‌ریز توزیع گروه‌ها)
-    └── 05-join-manager/       ← ✅ پیاده‌سازی‌شده (اجرای موازی جوین)
+    ├── 05-join-manager/       ← ✅ پیاده‌سازی‌شده (اجرای موازی جوین)
+    └── 06-stalker-bot/        ← 🚀 محصول نهایی @persianstalker_bot
 ```
 
 ---
@@ -230,6 +279,7 @@ cd "phases\02-common-groups"; python -m common_groups --input input/users.sample
 cd "..\03-collection";        python -m collection --all                           # پیام‌ها
 cd "..\04-dispatcher";        python -m dispatcher                                 # نقشهٔ توزیع
 cd "..\05-join-manager";      python -m join_manager --validate && python -m join_manager
+cd "..\06-stalker-bot";       python -m stalker_bot --list-assets                   # رابط بات
 ```
 
 هر پوشه README اختصاصی خودش را دارد و ورودی/خروجی‌اش مستند شده است.
@@ -321,5 +371,7 @@ This repository is **phased and review-gated**: reviewed code and offline tests 
 **Phase 1 — Join** provides a small, verifiable joiner: parse a username or invite link, resolve the exact destination, join, and independently verify membership. It includes offline parser/join/verification tests and a `--dry-run` mode.
 
 **Phase 2 — Common Groups** builds the mutual-group dataset with a resumable batch checkpoint. **Phase 3 — Collection** extracts each user's messages with search/history fallback and watch mode. **Phase 4 — Dispatcher** plans capacity-aware group distribution across sessions. **Phase 5 — Join Manager** executes that plan in parallel across sessions with per-group checkpoints, progress JSON and resumable runs.
+
+**Phase 6 — Persian Stalker** is the product front-end on Bale ([`@persianstalker_bot`](https://ble.ir/persianstalker_bot)): the first release ships the branded welcome, five state GIFs and the inline menu, with providers ready to run Phase 02 and Phase 03 for a user's ID.
 
 > This project is for education, research on public data, and testing on accounts/groups you own or are authorised to use. Unauthorised surveillance, mass joining, spam, and bypassing platform limits are out of scope.

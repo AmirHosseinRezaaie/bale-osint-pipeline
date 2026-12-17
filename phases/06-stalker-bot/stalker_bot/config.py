@@ -1,0 +1,107 @@
+"""Independent configuration for the Stalker bot."""
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from pathlib import Path
+
+BASE_DIR = Path(__file__).resolve().parents[1]
+ENV_FILE = BASE_DIR / ".env"
+ASSETS_DIR = BASE_DIR / "assets"
+LOG_DIR = BASE_DIR / "logs"
+
+DEFAULT_API_BASE = "https://tapi.bale.ai/bot{token}"
+LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
+
+
+def load_dotenv(path: Path = ENV_FILE) -> None:
+    """Tiny KEY=VALUE loader so the bot has no dotenv dependency."""
+    if not path.is_file():
+        return
+    for raw_line in path.read_text(encoding="utf-8-sig").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip()
+        value = value.strip().strip("\"'")
+        if key and key not in os.environ:
+            os.environ[key] = value
+
+
+def _env_bool(name: str, default: bool) -> bool:
+    raw = os.getenv(name)
+    if raw is None:
+        return default
+    value = raw.strip().lower()
+    if value in {"1", "true", "yes", "on"}:
+        return True
+    if value in {"0", "false", "no", "off"}:
+        return False
+    raise ValueError(f"{name} must be true/false, yes/no, on/off or 1/0")
+
+
+def _env_int(name: str, default: int) -> int:
+    raw = os.getenv(name)
+    return default if raw is None else int(raw)
+
+
+def _env_float(name: str, default: float) -> float:
+    raw = os.getenv(name)
+    return default if raw is None else float(raw)
+
+
+@dataclass(frozen=True)
+class Settings:
+    bot_token: str = ""
+    api_base: str = DEFAULT_API_BASE
+    poll_timeout: float = 30.0
+    request_timeout: float = 30.0
+    assets_dir: Path = ASSETS_DIR
+    log_level: str = "INFO"
+    log_file: Path = LOG_DIR / "stalker-bot.log"
+    log_max_bytes: int = 2_000_000
+    log_backup_count: int = 5
+
+    @classmethod
+    def from_environment(cls, *, require_token: bool = True) -> "Settings":
+        load_dotenv()
+        token = os.getenv("BOT_TOKEN", "").strip()
+        if require_token and not token:
+            raise ValueError("BOT_TOKEN is missing. Put it in .env or the environment.")
+        try:
+            poll_timeout = _env_float("POLL_TIMEOUT", 30.0)
+            request_timeout = _env_float("REQUEST_TIMEOUT", 30.0)
+            max_bytes = _env_int("LOG_MAX_BYTES", 2_000_000)
+            backups = _env_int("LOG_BACKUP_COUNT", 5)
+        except ValueError as exc:
+            raise ValueError("Numeric bot settings contain an invalid value.") from exc
+        if poll_timeout < 0 or request_timeout <= 0:
+            raise ValueError("POLL_TIMEOUT must be >= 0 and REQUEST_TIMEOUT > 0.")
+        if max_bytes < 1024 or backups < 1:
+            raise ValueError("LOG_MAX_BYTES must be >= 1024 and LOG_BACKUP_COUNT >= 1.")
+
+        level = os.getenv("LOG_LEVEL", "INFO").strip().upper()
+        if level not in LOG_LEVELS:
+            raise ValueError("LOG_LEVEL must be DEBUG, INFO, WARNING, ERROR or CRITICAL.")
+        api_base = os.getenv("API_BASE", DEFAULT_API_BASE).strip() or DEFAULT_API_BASE
+        assets = os.getenv("ASSETS_DIR", "").strip()
+        assets_dir = (BASE_DIR / assets).resolve() if assets else ASSETS_DIR
+        log_file = os.getenv("LOG_FILE", "").strip()
+        return cls(
+            bot_token=token,
+            api_base=api_base,
+            poll_timeout=poll_timeout,
+            request_timeout=request_timeout,
+            assets_dir=assets_dir,
+            log_level=level,
+            log_file=(BASE_DIR / log_file).resolve() if log_file else LOG_DIR / "stalker-bot.log",
+            log_max_bytes=max_bytes,
+            log_backup_count=backups,
+        )
+
+    def api_url(self) -> str:
+        """Build the bot API base URL without ever logging the token."""
+        if "{token}" in self.api_base:
+            return self.api_base.format(token=self.bot_token).rstrip("/")
+        return self.api_base.rstrip("/")
