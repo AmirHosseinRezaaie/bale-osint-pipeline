@@ -1,6 +1,8 @@
 """Seeded texts and catalogs for the Persian Stalker bot."""
 from __future__ import annotations
 
+MENU_HINT = "👇 از منوی پایین یکی از بخش‌ها را انتخاب کن."
+
 WELCOME_TEXT = (
     "🕵️‍♂️ *PERSIAN STALKER در حال آماده‌سازی است!*\n\n"
     "🔍 کارآگاه عزیز، هنوز همه‌چیز برای شروع این مأموریت آماده نیست!\n\n"
@@ -9,7 +11,8 @@ WELCOME_TEXT = (
     "⚙️ بعضی از قابلیت‌ها هنوز در حال توسعه و آزمایش هستند.\n\n"
     "⏳ فقط کمی صبور باش...\n"
     "*به‌زودی هیچ ردپایی از چشممون پنهان نمی‌مونه!* 🖤\n\n"
-    "*Stay Tuned, Detective!*"
+    "*Stay Tuned, Detective!*\n\n"
+    + MENU_HINT
 )
 
 MAINTENANCE_TEXT = (
@@ -109,7 +112,8 @@ PROJECT_STATUS = (
 
 ADMIN_HOME_TEXT = (
     "🛠 *پنل مدیریت Persian Stalker*\n\n"
-    "یکی از بخش‌ها را انتخاب کن:"
+    "یکی از بخش‌ها را انتخاب کن:\n\n"
+    + MENU_HINT
 )
 
 ADMIN_MESSAGES_TEXT = (

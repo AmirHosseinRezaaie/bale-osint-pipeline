@@ -129,10 +129,12 @@ class HandlerTests(unittest.TestCase):
         self.handlers.handle_update(self._message("💬 مدیریت پیام‌ها", user_id=42))
         self.assertIn("مدیریت پیام‌های بات", self.api.messages[0]["text"])
 
-    def test_reply_keyboard_navigation_replaces_the_previous_message(self):
+    def test_reply_keyboard_navigation_keeps_root_and_replaces_submenu(self):
         self.handlers.handle_update(self._message("/start"))
         self.handlers.handle_update(self._message("🔍 جست‌وجوی جدید"))
-        self.assertEqual(self.api.deleted, [1])
+        self.assertEqual(self.api.deleted, [])
+        self.handlers.handle_update(self._message("📂 آرشیو جست‌وجوها"))
+        self.assertEqual(self.api.deleted, [2])
 
     def test_blocked_user_is_denied(self):
         self.db.touch_user(100, "sample", "Sample")

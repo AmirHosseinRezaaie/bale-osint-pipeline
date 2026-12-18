@@ -56,6 +56,12 @@ def support_keyboard() -> dict[str, Any]:
     ])}
 
 
+def flow_cancel_keyboard(target: str = "home") -> dict[str, Any]:
+    return {"inline_keyboard": [[
+        _button("🔙 بازگشت / انصراف", f"a:cancel:{target}"),
+    ]]}
+
+
 def user_reply_keyboard() -> dict[str, Any]:
     """Persistent keyboard shown in the chat input box for regular users."""
     return {

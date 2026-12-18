@@ -17,6 +17,7 @@ class FakeAPI:
         self.messages = []
         self.stickers = []
         self.animations = []
+        self.gifs = []
         self.answers = []
         self.deleted = []
         self.next_id = 1
@@ -32,6 +33,10 @@ class FakeAPI:
 
     def send_animation(self, chat_id, file_id):
         self.animations.append({"chat_id": chat_id, "file_id": file_id})
+
+    def send_gif(self, chat_id, gif, *, webm=None, caption=None):
+        self.gifs.append({"chat_id": chat_id, "gif": str(gif)})
+        return {"message_id": self.next_id}
 
     def answer_callback_query(self, callback_id, text=None):
         self.answers.append(callback_id)
@@ -113,6 +118,18 @@ class AdminPanelTests(unittest.TestCase):
     def test_media_library_item_opens(self):
         self._cb("a:medi:sticker:welcome")
         self.assertIn("استیکر خوش‌آمدگویی", self.api.messages[-1]["text"])
+
+    def test_gif_library_item_previews_local_gif(self):
+        self._cb("a:medi:gif:welcome")
+        self.assertEqual(len(self.api.gifs), 1)
+        self.assertIn("welcome.gif", self.api.gifs[0]["gif"])
+
+    def test_media_replacement_can_be_cancelled(self):
+        self._cb("a:med_rep:sticker:welcome")
+        self.assertIn("a:cancel:media",
+                      str(self.api.messages[-1]["reply_markup"]))
+        self._cb("a:cancel:media")
+        self.assertEqual(self.handlers.admin.flows.get(42), None)
 
     def test_user_search_flow(self):
         self.db.touch_user(100, "sample", "Sample")

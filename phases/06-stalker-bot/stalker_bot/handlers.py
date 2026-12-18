@@ -8,6 +8,7 @@ from .admin import AdminPanel
 from .api import BaleBotAPI, BotAPIError
 from .assets import GifAsset
 from .config import Settings
+from .content import MENU_HINT
 from .keyboards import (
     ADMIN_REPLY_ACTIONS,
     USER_REPLY_ACTIONS,
@@ -32,7 +33,7 @@ class BotHandlers:
         self.logger = logger
         self.db = storage
         self.settings = settings
-        self.admin = AdminPanel(api, storage, settings, logger)
+        self.admin = AdminPanel(api, assets, storage, settings, logger)
         self.last_messages: dict[int | str, int] = {}
 
     # ------------------------------------------------------------------ #
@@ -128,7 +129,12 @@ class BotHandlers:
                 self.api.send_sticker(chat_id, sticker_id)
             except BotAPIError as exc:
                 self.logger.error("Welcome sticker failed; status=%s", exc.status)
-        self._say(chat_id, self.db.message("welcome"), user_reply_keyboard())
+        text = self.db.message("welcome")
+        if MENU_HINT not in text:
+            text = f"{text}\n\n{MENU_HINT}"
+        self._say(chat_id, text, user_reply_keyboard())
+        # The start message is the root; navigation must never delete it.
+        self.last_messages.pop(chat_id, None)
 
     def _send_features(self, chat_id: int | str) -> None:
         self._say(chat_id, self.db.message("features_intro"), user_reply_keyboard())

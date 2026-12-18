@@ -6,6 +6,7 @@ import threading
 from typing import Any
 
 from .api import BaleBotAPI, BotAPIError
+from .assets import GifAsset
 from .config import Settings
 from .content import (
     ADMIN_BROADCAST_TEXT,
@@ -17,6 +18,7 @@ from .content import (
     FEATURE_DEFS,
     FEATURE_STATUS_LABELS,
     GIF_DEFS,
+    MENU_HINT,
     MESSAGE_LABELS,
     STICKER_DEFS,
 )
@@ -35,6 +37,7 @@ from .keyboards import (
     broadcast_type_keyboard,
     feature_actions_keyboard,
     feature_confirm_keyboard,
+    flow_cancel_keyboard,
     media_delete_confirm_keyboard,
     media_item_keyboard,
     media_list_keyboard,
@@ -51,15 +54,17 @@ from .storage import Storage
 
 
 class AdminPanel:
-    def __init__(self, api: BaleBotAPI, storage: Storage, settings: Settings,
-                 logger: logging.Logger):
+    def __init__(self, api: BaleBotAPI, assets: dict[str, GifAsset], storage: Storage,
+                 settings: Settings, logger: logging.Logger):
         self.api = api
+        self.assets = assets
         self.db = storage
         self.settings = settings
         self.logger = logger
         self.flows: dict[int, dict[str, Any]] = {}
         self.stop_events: dict[int, threading.Event] = {}
         self.last_messages: dict[int | str, int] = {}
+        self.media_messages: dict[int | str, int] = {}
 
     # ------------------------------------------------------------------ #
     # Entry
@@ -67,11 +72,17 @@ class AdminPanel:
 
     def send_home(self, chat_id: int | str) -> None:
         self._delete_last(chat_id)
-        self._say(chat_id, ADMIN_HOME_TEXT, admin_reply_keyboard())
+        self._delete_media_message(chat_id)
+        text = ADMIN_HOME_TEXT
+        if MENU_HINT not in text:
+            text = f"{text}\n\n{MENU_HINT}"
+        self._say(chat_id, text, admin_reply_keyboard())
+        self.last_messages.pop(chat_id, None)
 
     def handle_callback(self, chat_id: int | str, user_id: int, data: str) -> None:
         try:
             self._delete_last(chat_id)
+            self._delete_media_message(chat_id)
             self._route(chat_id, user_id, data.split(":"))
         except BotAPIError as exc:
             self.logger.error("Admin API call failed; method=%s status=%s", exc.method, exc.status)
@@ -86,7 +97,9 @@ class AdminPanel:
             self._preview_message(chat_id, user_id, text)
             return True
         if kind == "media_replace":
-            self._say(chat_id, "لطفاً یک استیکر برای جایگزینی ارسال کن.")
+            self._delete_last(chat_id)
+            self._say(chat_id, "لطفاً یک رسانه برای جایگزینی ارسال کن، یا انصراف بزن.",
+                      flow_cancel_keyboard("media"))
             return True
         if kind == "user_search":
             self._handle_user_search(chat_id, user_id, text)
@@ -148,6 +161,8 @@ class AdminPanel:
         if action == "home":
             self.flows.pop(user_id, None)
             self.send_home(chat_id)
+        elif action == "cancel":
+            self._cancel_flow(chat_id, user_id, parts[1] if len(parts) > 1 else "home")
         elif action == "messages":
             self._say(chat_id, ADMIN_MESSAGES_TEXT, admin_messages_keyboard())
         elif action == "msg":
@@ -180,6 +195,14 @@ class AdminPanel:
             self._say(chat_id, ADMIN_BROADCAST_TEXT, broadcast_menu_keyboard())
         elif action.startswith("bcast"):
             self._broadcast_action(chat_id, user_id, parts)
+        else:
+            self.send_home(chat_id)
+
+    def _cancel_flow(self, chat_id: int | str, user_id: int, target: str) -> None:
+        self.flows.pop(user_id, None)
+        self._delete_media_message(chat_id)
+        if target in {"media", "users", "broadcast", "home"}:
+            self._route_admin(chat_id, user_id, [target])
         else:
             self.send_home(chat_id)
 
@@ -267,7 +290,7 @@ class AdminPanel:
                 return
             self.flows[user_id] = {"type": "media_replace", "kind": kind, "key": key, "stage": "await"}
             prompt = "🎭 استیکر جدید را برای من ارسال کن." if kind == "sticker" else "🎬 گیف جدید را برای من ارسال کن."
-            self._say(chat_id, prompt)
+            self._say(chat_id, prompt, flow_cancel_keyboard("media"))
         elif action == "med_del":
             kind, key = parts[1], parts[2]
             label = (STICKER_DEFS if kind == "sticker" else GIF_DEFS).get(key, key)
@@ -285,7 +308,8 @@ class AdminPanel:
             flow = self.flows.get(user_id) or {}
             flow.update({"stage": "await"})
             kind = flow.get("kind", "sticker")
-            self._say(chat_id, "🎭 استیکر جدید را ارسال کن." if kind == "sticker" else "🎬 گیف جدید را ارسال کن.")
+            self._say(chat_id, "🎭 استیکر جدید را ارسال کن." if kind == "sticker" else "🎬 گیف جدید را ارسال کن.",
+                      flow_cancel_keyboard("media"))
         elif action == "med_cancel":
             self.flows.pop(user_id, None)
             self._say(chat_id, "تغییر رسانه لغو شد.", admin_media_keyboard())
@@ -295,12 +319,18 @@ class AdminPanel:
         if key not in labels:
             self._say(chat_id, "این رسانه تعریف نشده است.", admin_media_keyboard())
             return
+        self._delete_media_message(chat_id)
         file_id = self.db.media(kind, key)
         if file_id:
             if kind == "sticker":
                 self._sticker(chat_id, file_id)
             else:
                 self._animation(chat_id, file_id)
+        elif kind == "gif":
+            asset_key = {"no_result": "not_enough"}.get(key, key)
+            asset = self.assets.get(asset_key)
+            if asset is not None:
+                self._gif_file(chat_id, asset)
         text = f"{labels[key]}\n\nشناسه رسانه: {file_id or 'ثبت نشده'}"
         self._say(chat_id, text, media_item_keyboard(kind, key, bool(file_id)))
 
@@ -390,7 +420,8 @@ class AdminPanel:
             self._list_users(chat_id, page)
         elif action == "search":
             self.flows[user_id] = {"type": "user_search"}
-            self._say(chat_id, "🔎 شناسه عددی یا نام کاربری فرد موردنظر را ارسال کن.")
+            self._say(chat_id, "🔎 شناسه عددی یا نام کاربری فرد موردنظر را ارسال کن.",
+                      flow_cancel_keyboard("users"))
         elif action == "blocked":
             page = int(parts[2]) if len(parts) > 2 else 0
             self._list_blocked(chat_id, page)
@@ -446,7 +477,8 @@ class AdminPanel:
             self._say(chat_id, "♻️ مسدودیت کاربر برداشته شد.", admin_users_keyboard())
         elif action == "user_msg":
             self.flows[user_id] = {"type": "user_message", "target": target}
-            self._say(chat_id, "📨 پیام موردنظر برای کاربر را ارسال کن.")
+            self._say(chat_id, "📨 پیام موردنظر برای کاربر را ارسال کن.",
+                      flow_cancel_keyboard("users"))
 
     def _user_text(self, user: dict[str, Any]) -> str:
         return (
@@ -462,6 +494,7 @@ class AdminPanel:
     def _handle_user_search(self, chat_id: int | str, user_id: int, text: str) -> None:
         users = self.db.search_users(text)
         self.flows.pop(user_id, None)
+        self._delete_last(chat_id)
         if not users:
             self._say(chat_id, "❌ کاربری با مشخصات واردشده پیدا نشد.", admin_users_keyboard())
             return
@@ -471,6 +504,7 @@ class AdminPanel:
     def _send_user_message(self, chat_id: int | str, user_id: int, text: str) -> None:
         flow = self.flows.pop(user_id, None) or {}
         target = int(flow.get("target") or 0)
+        self._delete_last(chat_id)
         if not target:
             self._say(chat_id, "کاربر هدف مشخص نیست.", admin_users_keyboard())
             return
@@ -498,7 +532,8 @@ class AdminPanel:
                           broadcast_type_keyboard())
                 return
             self.flows[user_id] = {"type": "broadcast_text", "stage": "await"}
-            self._say(chat_id, "📝 متن اطلاع‌رسانی را ارسال کن.")
+            self._say(chat_id, "📝 متن اطلاع‌رسانی را ارسال کن.",
+                      flow_cancel_keyboard("broadcast"))
         elif action == "bcast_audience":
             self._broadcast_confirm(chat_id, user_id)
         elif action == "bcast_start":
@@ -518,7 +553,8 @@ class AdminPanel:
                       broadcast_done_keyboard())
         elif action == "bcast_edit":
             self.flows[user_id] = {"type": "broadcast_text", "stage": "await"}
-            self._say(chat_id, "📝 متن جدید را ارسال کن.")
+            self._say(chat_id, "📝 متن جدید را ارسال کن.",
+                      flow_cancel_keyboard("broadcast"))
         elif action == "bcast_cancel":
             self.flows.pop(user_id, None)
             self._say(chat_id, "اطلاع‌رسانی لغو شد.", broadcast_menu_keyboard())
@@ -633,14 +669,33 @@ class AdminPanel:
         if message_id:
             self.api.delete_message(chat_id, message_id)
 
+    def _remember_media(self, chat_id: int | str, result: Any) -> None:
+        if isinstance(result, dict) and isinstance(result.get("message_id"), int):
+            self.media_messages[chat_id] = result["message_id"]
+
+    def _delete_media_message(self, chat_id: int | str) -> None:
+        message_id = self.media_messages.pop(chat_id, None)
+        if message_id:
+            self.api.delete_message(chat_id, message_id)
+
     def _sticker(self, chat_id: int | str, file_id: str) -> None:
         try:
-            self.api.send_sticker(chat_id, file_id)
+            self._remember_media(chat_id, self.api.send_sticker(chat_id, file_id))
         except BotAPIError as exc:
             self.logger.error("Admin sticker preview failed; status=%s", exc.status)
 
     def _animation(self, chat_id: int | str, file_id: str) -> None:
         try:
-            self.api.send_animation(chat_id, file_id)
+            self._remember_media(chat_id, self.api.send_animation(chat_id, file_id))
         except BotAPIError as exc:
             self.logger.error("Admin GIF preview failed; status=%s", exc.status)
+
+    def _gif_file(self, chat_id: int | str, asset: GifAsset) -> None:
+        try:
+            self._remember_media(
+                chat_id,
+                self.api.send_gif(chat_id, asset.gif, webm=asset.webm,
+                                  caption=f"{asset.emoji} {asset.label}"),
+            )
+        except BotAPIError as exc:
+            self.logger.error("Admin GIF file preview failed; status=%s", exc.status)
