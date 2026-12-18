@@ -49,7 +49,7 @@
 - لاگ فاز ۰۳ فقط `group_id`، روش، صفحه و شمارش‌ها را دارد؛ متن پیام، username و uid در آن نیست. checkpoint آن حاوی هدف/گروه‌های واقعی است و `output/` آن (JSON/JSONL/روش‌محور/raw) ignore می‌شود.
 - فاز ۰۴ هیچ توکنی نمی‌خواند؛ خروجی آن (`dispatch_plan.json`، `queues/`، `assignments.csv`) شامل شناسه/عنوان گروه است و `output/` آن ignore می‌شود.
 - فاز ۰۵ توکن هر سشن را فقط از `sessions/` می‌خواند و در هیچ لاگ، checkpoint، progress یا results نمی‌نویسد؛ `join_results.jsonl` و گزارش شکست‌ها بدون توکن‌اند.
-- فاز ۰۶ (Persian Stalker) توکن بات را فقط از `.env`/environment می‌خواند و آن را در `repr`، لاگ یا خطا چاپ نمی‌کند؛ دارایی‌های `assets/` عمومی‌اند و `_backup/`، `_notes/`، `state/` (file_idهای ذخیره‌شده)، `logs/` و `.env` خارج از گیت می‌مانند.
+- فاز ۰۶ (Persian Stalker) توکن بات را فقط از `.env`/environment می‌خواند و آن را در `repr`، لاگ یا خطا چاپ نمی‌کند؛ `ADMIN_IDS` (عددی) از `SUPPORT_ID` جداست. دارایی‌های `assets/` عمومی‌اند و `_backup/`، `_notes/`، `state/`، `data/` (SQLite شامل کاربران/پیام‌ها)، `logs/` و `.env` خارج از گیت می‌مانند.
 
 ## چک‌لیست انتشار
 

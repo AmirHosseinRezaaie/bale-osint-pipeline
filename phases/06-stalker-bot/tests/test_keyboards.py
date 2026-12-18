@@ -4,47 +4,62 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from stalker_bot.assets import load_assets
-from stalker_bot.config import ASSETS_DIR
 from stalker_bot.keyboards import (
-    assignment_menu,
-    main_menu,
-    menu_for_asset,
+    ADMIN_REPLY_ACTIONS,
+    USER_REPLY_ACTIONS,
+    admin_home_keyboard,
+    admin_messages_keyboard,
+    admin_reply_keyboard,
+    feature_actions_keyboard,
+    message_saved_keyboard,
+    user_reply_keyboard,
 )
 
 
+def _keyboard_texts(keyboard):
+    return [button["text"] for row in keyboard["keyboard"] for button in row]
+
+
+def _callbacks(keyboard):
+    return [button["callback_data"] for row in keyboard["inline_keyboard"] for button in row]
+
+
 class KeyboardTests(unittest.TestCase):
-    def setUp(self):
-        self.assets = load_assets(ASSETS_DIR)
+    def test_user_reply_keyboard_has_feature_buttons(self):
+        texts = _keyboard_texts(user_reply_keyboard())
+        for label in ("🔍 جست‌وجوی جدید", "📂 آرشیو جست‌وجوها", "📊 گزارش‌ها",
+                      "🧠 تحلیل هوشمند", "⚙️ تنظیمات", "💬 پشتیبانی", "🏠 منوی اصلی"):
+            self.assertIn(label, texts)
+        self.assertEqual(USER_REPLY_ACTIONS["💬 پشتیبانی"], "u:support")
 
-    def test_main_menu_has_every_gif_button(self):
-        menu = main_menu(self.assets)
-        buttons = [button for row in menu["inline_keyboard"] for button in row]
-        self.assertEqual(len(buttons), 10)
-        self.assertEqual([button["callback_data"] for button in buttons[:5]], [
-            "gif:welcome", "gif:search", "gif:surprise", "gif:success", "gif:not_enough",
-        ])
-        self.assertEqual([button["callback_data"] for button in buttons[5:]], [
-            "sticker:welcome", "sticker:search", "sticker:surprise",
-            "sticker:success", "sticker:not_enough",
-        ])
-        self.assertTrue(all(button["text"] for button in buttons))
+    def test_admin_reply_keyboard_has_five_sections(self):
+        texts = _keyboard_texts(admin_reply_keyboard())
+        self.assertIn("💬 مدیریت پیام‌ها", texts)
+        self.assertIn("🎞️ مدیریت گیف و استیکر", texts)
+        self.assertIn("📢 اطلاع‌رسانی همگانی", texts)
+        self.assertIn("🚀 مدیریت قابلیت‌ها", texts)
+        self.assertIn("👥 مدیریت کاربران", texts)
+        self.assertEqual(ADMIN_REPLY_ACTIONS["💬 مدیریت پیام‌ها"], "a:messages")
 
-    def test_menu_has_two_columns(self):
-        rows = main_menu(self.assets)["inline_keyboard"]
-        self.assertEqual([len(row) for row in rows], [2, 2, 1, 2, 2, 1])
+    def test_admin_home_inline_still_has_sections(self):
+        callbacks = _callbacks(admin_home_keyboard())
+        self.assertIn("a:messages", callbacks)
+        self.assertIn("a:users", callbacks)
 
-    def test_asset_menu_has_back_button(self):
-        menu = menu_for_asset(self.assets["success"])
-        self.assertEqual(menu["inline_keyboard"][0][0]["callback_data"], "menu:main")
+    def test_admin_messages_has_eight_editable_texts(self):
+        callbacks = [item for item in _callbacks(admin_messages_keyboard()) if item.startswith("a:msg:")]
+        self.assertEqual(len(callbacks), 8)
 
-    def test_assignment_menu(self):
-        assignments = [
-            button["callback_data"]
-            for row in assignment_menu(self.assets)["inline_keyboard"]
-            for button in row
-        ]
-        self.assertEqual(assignments[:2], ["assign:welcome", "assign:search"])
+    def test_feature_actions(self):
+        callbacks = _callbacks(feature_actions_keyboard("search"))
+        self.assertIn("a:feat_enable:search", callbacks)
+        self.assertIn("a:feat_disable:search", callbacks)
+        self.assertIn("a:feat_msg:search", callbacks)
+
+    def test_message_saved_actions(self):
+        callbacks = _callbacks(message_saved_keyboard("welcome"))
+        self.assertIn("a:msg_view:welcome", callbacks)
+        self.assertIn("a:messages", callbacks)
 
 
 if __name__ == "__main__":

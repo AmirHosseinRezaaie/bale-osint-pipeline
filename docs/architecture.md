@@ -162,16 +162,22 @@ status: JOINED | ALREADY_MEMBER | DRY_RUN | JOIN_NOT_CONFIRMED | INVITE_REQUIRED
 ## قرارداد فاز ۶ — Persian Stalker (نسخهٔ اول)
 
 ```text
-input:  Bale bot updates (long polling) + BOT_TOKEN + assets/stickers
-output: welcome/menu messages + five state GIFs (sendAnimation → sendVideo → sendDocument)
-        + five stickers (sendSticker with stored file_id)
+input:  Bale bot updates (long polling) + BOT_TOKEN + ADMIN_IDS/SUPPORT_ID/CHANNEL_URL
+        + assets/stickers + local SQLite (messages/media/users/features/broadcasts)
+output: user start (Wellcome sticker + text + four buttons), user feature menus
+        + admin panel (messages/media/broadcast/features/users)
+        + sendSticker with stored file_id (no user-facing GIF in this version)
 future: Phase 02 groups + Phase 03 messages → stalk report
 ```
 
 - توکن بات فقط از `.env`/environment خوانده می‌شود و در `repr`، لاگ و خطا چاپ نمی‌شود.
-- ارسال گیف با زنجیرهٔ fallback انجام می‌شود و method موفق در `last_send_method` ثبت می‌شود.
-- دارایی‌های `assets/` عمومی‌اند؛ `_backup/`، `_notes/`، `logs/` و `.env` خارج از گیت می‌مانند.
-- نسخهٔ اول با `/start`، منوی دکمه‌ای و پنج گیف تست شده است؛ اتصال به فاز ۰۲/۰۳ گام بعدی است.
+- هر پیام با کلید ثابت در `bot_messages` و نسخهٔ قبلی در `bot_message_versions` ذخیره می‌شود.
+- رسانه‌ها در `bot_media` نگهداری می‌شوند؛ ارسال استیکر با `file_id` انجام می‌شود و آپلود خام استیکر پذیرفته نشد.
+- مدیران با `ADMIN_IDS` (عددی) شناخته می‌شوند و مستقل از `SUPPORT_ID` هستند.
+- منوی دائمی (reply keyboard) در باکس تایپ قرار می‌گیرد؛ هنگام ناوبری، پیام منوی قبلی با `deleteMessage` حذف می‌شود تا فقط یک منو روی صفحه بماند.
+- مدیریت رسانه هم استیکر و هم گیف را با `file_id` پوشش می‌دهد؛ ارسال گیف به کاربر در این نسخه غیرفعال است.
+- دارایی‌ها عمومی‌اند؛ `state/`، `data/`، `_notes/`، `_backup/`، `logs/` و `.env` خارج از گیت می‌مانند.
+- گیف‌ها در این نسخه ارسال نمی‌شوند؛ مدیریت آن‌ها برای نسخهٔ بعدی رزرو شده است.
 
 ## مرزهای آینده
 

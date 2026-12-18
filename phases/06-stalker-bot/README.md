@@ -27,10 +27,10 @@
 | **یوزرنیم بات** | [@persianstalker_bot](https://ble.ir/persianstalker_bot) |
 | **پلتفرم** | بله (Bale) |
 | **توضیح کوتاه** | ابزار هوشمند جست‌وجو، جمع‌آوری و تحلیل ردپای دیجیتال در تلگرام؛ سریع، دقیق و کاربردی. |
-| **وضعیت** | 🚀 نسخهٔ اول محصول — تجربهٔ شروع، منو و پنج حالت گیف · ✅ ارسال گیف تست‌شده |
+| **وضعیت** | 🚀 نسخهٔ اول محصول — شروع با استیکر خوش‌آمد، پنل مدیر و مدیریت پیام/رسانه/قابلیت/کاربر |
 
 > [!NOTE]
-> **نسخهٔ اول:** بات با برند **Persian Stalker** ثبت شده و تجربهٔ شروع، منوی دکمه‌ای و پنج گیف حالت (خوش‌آمد، جست‌وجو، توقف، موفقیت، کمبود سکه) آماده است. اتصال کامل موتور استاک (فاز ۰۲ و ۰۳) در گام بعدی محصول انجام می‌شود.
+> **نسخهٔ اول:** بات با برند **Persian Stalker** ثبت شده و تجربهٔ شروع با **استیکر خوش‌آمد**، منوی کاربر و **پنل مدیر** آماده است. ارسال گیف به کاربر فعلاً غیرفعال است تا نسخهٔ اصلاح‌شدهٔ گیف‌ها جایگزین شود؛ مدیریت گیف در پنل مدیر فعال است. اتصال کامل موتور استاک (فاز ۰۲ و ۰۳) در گام بعدی محصول انجام می‌شود.
 
 > [!WARNING]
 > **استفادهٔ مسئولانه:** این بات برای بررسی آیدی‌هایی است که خودت یا سازمانت مجاز به بررسی آن‌ها هستید. استاک بدون رضایت، ذخیره‌سازی نامحدود و انتشار دادهٔ افراد خارج از محدودهٔ پروژه و ریسک حقوقی/اخلاقی است.
@@ -44,18 +44,19 @@
 </div>
 
 ```text
-👋 به *PERSIAN STALKER* خوش اومدی!
+🕵️‍♂️ PERSIAN STALKER در حال آماده‌سازی است!
 
-🕵️‍♂️ اینجا ردپاها گم نمی‌شن!
+🔍 کارآگاه عزیز، هنوز همه‌چیز برای شروع این مأموریت آماده نیست!
 
-با Persian Stalker می‌تونی پیام‌های عمومی رو در گروه‌های تلگرام جست‌وجو کنی،
-ردپاهای دیجیتال رو پیدا کنی و اطلاعات به‌دست‌اومده رو یکجا بررسی کنی.
+ما داریم آخرین بخش‌های استاکر فارسی رو تکمیل می‌کنیم تا به‌زودی بتونی سریع‌تر،
+هوشمندانه‌تر و دقیق‌تر، ردپاهای دیجیتال رو دنبال کنی.
 
-⚡ سریع، هوشمند و یکپارچه.
+⚙️ بعضی از قابلیت‌ها هنوز در حال توسعه و آزمایش هستند.
 
-🔍 آماده‌ای جست‌وجو رو شروع کنی؟
+⏳ فقط کمی صبور باش...
+به‌زودی هیچ ردپایی از چشممون پنهان نمی‌مونه! 🖤
 
-*Let's Find The Footprints!* 🖤
+*Stay Tuned, Detective!*
 ```
 
 ## 🎯 چشم‌انداز محصول
@@ -69,29 +70,38 @@
 
 این فاز، **لایهٔ رابط کاربری** آن پایپ‌لاین است؛ موتور جمع‌آوری در فازهای قبلی می‌ماند.
 
-## 🎛️ نسخهٔ اول: تجربهٔ شروع و منو
+## 🎛️ نسخهٔ اول: رفتار کاربر و مدیر
 
 | رفتار | نتیجه |
 |---|---|
-| `/start` | ارسال گیف **1-Wellcome** + پیام خوش‌آمد + منوی ۱۰ دکمه‌ای |
-| دکمه‌های گیف | ارسال همان گیف مربوطه (Search / Surprise / Success / Not Enough) |
-| دکمه‌های 🎨 استیکر | ارسال همان تصویر به‌صورت **استیکر واقعی** (نه عکس) |
-| نوشتن نام گیف | `4-Success`، `success` یا `4` هم همان گیف را می‌فرستد |
-| `/menu` | نمایش دوبارهٔ منوی تست |
-| `/stickers` | نمایش دکمه‌های تست استیکر |
-| `/help` | راهنما |
-| پیام ناشناس | پیام راهنما + منو |
+| `/start` کاربر عادی | استیکر **Wellcome** + متن «در حال آماده‌سازی» + کلیدهای چهارگانه |
+| `/start` مدیر | ورود مستقیم به **پنل مدیریت** (بدون استیکر و پیام کاربر عادی) |
+| کلیدهای شروع | 🔍 آشنایی با قابلیت‌ها · 📖 راهنمای بات · 📡 وضعیت پروژه · 💬 ارتباط با پشتیبانی |
+| منوی کاربر | ۵ قابلیت (جست‌وجو/آرشیو/گزارش‌ها/تحلیل/تنظیمات) + پشتیبانی + بازگشت |
+| هر قابلیت | پیام اختصاصی همان قابلیت + دکمه‌های بازگشت و پشتیبانی |
+| کاربر مسدود | پیام «دسترسی مسدود شده» و عدم استفاده از قابلیت‌ها |
 
-<div align="center">
+**پنل مدیر** (بر اساس `ADMIN_IDS` در `.env`):
 
-| | | |
-|:---:|:---:|:---:|
-| 👋 **GIF 1-Wellcome** | 🔎 **GIF 2-Search** | 😮 **GIF 3-Surprise** |
-| ✅ **GIF 4-Success** | 🪙 **GIF 5-Not Enough** | |
-| 🎨 **Sticker 1-Wellcome** | 🎨 **Sticker 2-Search** | 🎨 **Sticker 3-Surprise** |
-| 🎨 **Sticker 4-Success** | 🎨 **Sticker 5-Not Enough** | |
+| بخش | امکانات |
+|---|---|
+| 💬 مدیریت پیام‌ها | ویرایش ۸ متن ثابت با پیش‌نمایش، تأیید، ذخیره و نسخهٔ قبلی |
+| 🎞️ مدیریت گیف و استیکر | جایگزینی/حذف استیکرها و گیف‌ها با `file_id`؛ ارسال گیف به کاربر فعلاً غیرفعال |
+| 📢 اطلاع‌رسانی | اطلاع‌رسانی متنی به همه، پیش‌نمایش، تأیید، ارسال دسته‌ای، توقف و تاریخچه |
+| 🚀 مدیریت قابلیت‌ها | وضعیت DEVELOPMENT/ACTIVE/DISABLED + فعال/غیرفعال با تأیید + ویرایش پیام |
+| 👥 مدیریت کاربران | فهرست صفحه‌بندی‌شده، جست‌وجو، مسدود/رفع مسدودیت، آمار و پیام مستقیم |
 
-</div>
+> [!IMPORTANT]
+> **آیدی مدیر با آیدی پشتیبانی فرق دارد:** مدیران از `ADMIN_IDS` (عددی) شناخته می‌شوند؛ `SUPPORT_ID` فقط برای نمایش راه ارتباطی به کاربران است.
+
+### ⌨️ منوی داخل باکس تایپ
+
+علاوه بر دکمه‌های شیشه‌ای، منوی دائمی در باکس تایپ قرار می‌گیرد:
+
+- **کاربر عادی:** جست‌وجوی جدید، آرشیو، گزارش‌ها، تحلیل هوشمند، تنظیمات، پشتیبانی، منوی اصلی.
+- **مدیر:** مدیریت پیام‌ها، مدیریت گیف و استیکر، اطلاع‌رسانی، مدیریت قابلیت‌ها، مدیریت کاربران، پنل اصلی.
+
+با هر انتخاب، پیام منوی قبلی حذف می‌شود تا فقط یک منوی فعال روی صفحه بماند و کاربر پشت سر هم با انبوهی از دکمه‌ها روبه‌رو نشود.
 
 ## 🖼️ دارایی‌ها و طراحی
 
@@ -99,8 +109,6 @@
 |---|---|
 | [`assets/images/detective.png`](assets/images/detective.png) | تصویر خوش‌آمد و هویت بصری Persian Stalker |
 | [`assets/images/profile.png`](assets/images/profile.png) | تصویر پروفایل بات (از قبل ثبت شده) |
-| [`assets/images/user-menu-example.jpg`](assets/images/user-menu-example.jpg) | نمونهٔ منوی کاربر در طراحی نهایی |
-| [`assets/images/stalk-menu-example.jpg`](assets/images/stalk-menu-example.jpg) | نمونهٔ منوی استاک در طراحی نهایی |
 
 | کلید | برچسب | معنی |
 |---|---|---|
@@ -118,7 +126,7 @@
 
 > **ارسال با `sendSticker` و `file_id` ذخیره‌شده** — بدون آپلود مجدد و بدون نیاز به اشتراک‌گذاری بسته.
 
-هر استیکر یک‌بار از بسته برای بات فرستاده می‌شود، `file_id` آن در `state/sticker_ids.json` (خارج از گیت) ذخیره می‌شود، به یکی از پنج حالت تخصیص داده می‌شود و از آن به بعد دکمهٔ همان حالت، استیکر واقعی را با `file_id` می‌فرستد. تست واقعی روی همهٔ پنج حالت موفق بود.
+هر استیکر یک‌بار از بسته برای بات فرستاده می‌شود، `file_id` آن در دیتابیس (`bot_media`) ذخیره می‌شود و مدیر می‌تواند آن را جایگزین یا حذف کند. در حال حاضر `/start` استیکر **Wellcome** را با همان `file_id` می‌فرستد و هیچ گیفی ارسال نمی‌شود. تست واقعی ارسال هر پنج استیکر موفق بود.
 
 | کلید | دکمه | فایل |
 |---|---|---|
@@ -137,7 +145,7 @@ callback_query.data = sticker:<key>
        sticker=<file_id>
 ```
 
-**اگر `file_id`ها از دست رفتند:** کافی است همان پنج استیکر را دوباره برای بات بفرست و به حالت‌ها تخصیص بدهی. یک کپی پشتیبان خصوصی از `file_id`های فعلی در `_notes/sticker-file-ids-2026-12-18.json` و `_backup/` نگه داشته شده است (هر دو git-ignored). `/stickerids` وضعیت تخصیص‌ها را نشان می‌دهد.
+**اگر `file_id`ها از دست رفتند:** کافی است همان پنج استیکر را دوباره برای بات بفرست و به حالت‌ها تخصیص بدهی. یک کپی پشتیبان خصوصی از `file_id`های فعلی در `_notes/sticker-file-ids-2026-12-18.json` و `_backup/` نگه داشته شده است (هر دو git-ignored). هنگام اجرا، این شناسه‌ها به‌صورت اولیه در دیتابیس seed می‌شوند.
 
 ```powershell
 # بازیابی از بکاپ محلی (در صورت پاک‌شدن state)
@@ -162,19 +170,26 @@ flowchart TD
 06-stalker-bot/
 ├── stalker_bot/
 │   ├── __main__.py        ← python -m stalker_bot
-│   ├── cli.py             ← check / list-assets / send / polling
+│   ├── cli.py             ← check / list-assets / send-sticker / polling
 │   ├── config.py          ← .env و تنظیمات
-│   ├── api.py             ← Bale Bot API + fallback ارسال گیف
-│   ├── assets.py          ← رجیستری پنج GIF
-│   ├── keyboards.py       ← منوی دکمه‌ای
-│   ├── handlers.py        ← رفتار /start، دکمه‌ها و متن‌ها
+│   ├── api.py             ← Bale Bot API
+│   ├── assets.py          ← رجیستری گیف/استیکر
+│   ├── content.py         ← متن‌های پیش‌فرض و کاتالوگ‌ها
+│   ├── keyboards.py       ← منوهای کاربر و مدیر
+│   ├── handlers.py        ← مسیر کاربر عادی و تشخیص مدیر
+│   ├── admin.py           ← پنل مدیر (پیام/رسانه/قابلیت/کاربر/اطلاع‌رسانی)
+│   ├── storage.py         ← SQLite: پیام‌ها، نسخه‌ها، رسانه، کاربران
+│   ├── sticker_vault.py   ← مهاجرت file_idهای محلی
 │   ├── runner.py          ← long polling
 │   └── services/          ← اتصال آیندهٔ فاز ۰۲ و ۰۳
 ├── assets/
 │   ├── images/            ← پروفایل و نمونهٔ منوها
 │   └── stickers/          ← welcome/search/surprise/success/not-enough
 ├── tests/
+├── data/                  ← دیتابیس SQLite (خارج از گیت)
+├── state/                 ← بکاپ محلی file_id (خارج از گیت)
 ├── _backup/               ← نسخهٔ اصلی فایل‌های تحویلی (خارج از گیت)
+├── _notes/                ← یادداشت‌های خصوصی (خارج از گیت)
 ├── .env.example
 ├── .gitignore
 ├── README.md
@@ -209,9 +224,6 @@ python -m stalker_bot --check
 # دیدن دارایی‌ها (گیف + استیکر)
 python -m stalker_bot --list-assets
 
-# ارسال یک گیف مشخص به یک چت (برای تست سریع)
-python -m stalker_bot --send 123456789 success
-
 # ارسال یک استیکر مشخص (برای تست سریع)
 python -m stalker_bot --send-sticker 123456789 success
 
@@ -233,12 +245,17 @@ python -m stalker_bot --max-updates 5
 | `POLL_TIMEOUT` | `30` | زمان long polling |
 | `REQUEST_TIMEOUT` | `30` | تایم‌اوت درخواست‌ها |
 | `ASSETS_DIR` | `assets` | مسیر دارایی‌ها |
-| `STICKER_SET_TITLE` | `استاکر بله \| @persianstalker` | عنوان بستهٔ استیکر محصول |
 | `STATE_DIR` | `state` | ذخیرهٔ محلی `file_id`ها (git-ignored) |
+| `ADMIN_IDS` | خالی | شناسه‌های عددی مدیران، جداشده با کاما |
+| `SUPPORT_ID` | خالی | آیدی پشتیبانی برای نمایش به کاربر |
+| `CHANNEL_URL` | خالی | لینک کانال اخبار |
+| `DATABASE_PATH` | `data/stalker.db` | دیتابیس SQLite (git-ignored) |
 | `LOG_LEVEL` | `INFO` | سطح لاگ |
 | `LOG_FILE` | `logs/stalker-bot.log` | فایل لاگ چرخشی |
 
-## 🎞️ ارسال گیف چگونه کار می‌کند؟
+## 🎞️ ارسال گیف به کاربر (فعلاً غیرفعال)
+
+در نسخهٔ فعلی بات هیچ گیفی به کاربر ارسال نمی‌کند، اما مدیر می‌تواند کتابخانهٔ گیف‌ها را در پنل ببیند، جایگزین یا حذف کند. کد `send_gif` برای نسخهٔ بعدی حفظ شده است:
 
 Bale API شبیه Telegram Bot API است، اما همهٔ methodها در همهٔ نسخه‌ها فعال نیستند. `api.py` به ترتیب تلاش می‌کند:
 
@@ -249,6 +266,25 @@ Bale API شبیه Telegram Bot API است، اما همهٔ methodها در هم
 
 اولین پاسخ موفق برنده است؛ اگر همه شکست بخورند، خطای بدون توکن ثبت و به کاربر پیام کوتاه داده می‌شود.
 
+## 🗄️ دیتابیس و مدیریت محتوا
+
+دیتابیس SQLite در `DATABASE_PATH` (پیش‌فرض `data/stalker.db`، git-ignored) ساخته می‌شود:
+
+| جدول | کاربرد |
+|---|---|
+| `bot_messages` | متن فعلی هر پیام با کلید ثابت (`welcome`, `search`, …) |
+| `bot_message_versions` | نسخهٔ قبلی هر متن برای بازگردانی |
+| `bot_features` | وضعیت `DEVELOPMENT`/`ACTIVE`/`DISABLED` و کلید پیام هر قابلیت |
+| `bot_media` | `file_id` استیکرها/گیف‌ها به‌ازای هر کاربرد |
+| `bot_media_versions` | تاریخچهٔ تغییر رسانه |
+| `bot_users` | کاربران، وضعیت مسدود، تعداد درخواست و زمان |
+| `broadcasts` / `broadcast_logs` | اطلاع‌رسانی و نتیجهٔ ارسال به هر کاربر |
+| `admin_logs` | ثبت عملیات مدیر |
+
+جریان ویرایش پیام: انتخاب پیام → نمایش متن فعلی → ارسال متن جدید → **پیش‌نمایش** → تأیید/ویرایش مجدد/لغو → ذخیره در `bot_messages` و ثبت نسخهٔ قبلی در `bot_message_versions`.
+
+جریان رسانه: مدیر یک استیکر برای بات می‌فرستد؛ `file_id` گرفته می‌شود، پیش‌نمایش ارسال می‌شود و بعد از تأیید در `bot_media` جایگزین می‌شود. حذف نیاز به تأیید دارد و در صورت نبود رسانه، بات از حالت پیش‌فرض استفاده می‌کند.
+
 ## 🧪 تست‌ها
 
 ```powershell
@@ -256,7 +292,7 @@ python -m unittest discover -s tests -v
 python -m compileall -q stalker_bot tests
 ```
 
-پوشش: رجیستری دارایی‌ها، منو و callbackها، رفتار `/start` و دکمه‌ها، ساخت URL/پیلود و fallback ارسال، خواندن خروجی فاز ۰۲/۰۳ و سرویس استاک. هیچ تستی به شبکه یا توکن واقعی نیاز ندارد.
+پوشش: دیتابیس و نسخه‌ها، منوهای کاربر/مدیر، `/start` عادی و مدیر، ویرایش پیام با پیش‌نمایش، تغییر وضعیت قابلیت، جایگزینی استیکر، جست‌وجوی کاربر، ساخت URL/پیلود و سرویس‌های فاز ۰۲/۰۳. هیچ تستی به شبکه یا توکن واقعی نیاز ندارد.
 
 ## 🗺️ گام بعدی (استاک واقعی)
 
@@ -272,8 +308,8 @@ python -m compileall -q stalker_bot tests
 ## 🔒 امنیت و حریم خصوصی
 
 - `BOT_TOKEN` فقط در `.env` یا environment؛ در لاگ/پاسخ/README نمی‌آید.
-- `sessions/`، `logs/` و `_backup/` در `.gitignore` هستند.
-- در این مرحله هیچ داده‌ای از کاربر ذخیره نمی‌شود.
+- `state/`، `data/`، `_notes/`، `_backup/` و `logs/` در `.gitignore` هستند.
+- دیتابیس محلی فقط شناسه/نام کاربر، وضعیت مسدودیت و متن‌های مدیریتی را نگه می‌دارد و در گیت نیست.
 - ورودی آیدی در گام بعد اعتبارسنجی و نرمال‌سازی می‌شود؛ خروجی استاک فقط برای همان کاربر و با redaction نمایش داده می‌شود.
 - بات برای بررسی مجاز است، نه رصد بدون رضایت.
 
@@ -285,22 +321,18 @@ footprints on Telegram — fast, precise and practical."* In its full flow, a us
 the bot runs **Phase 02 (common groups)** and **Phase 03 (message collection)** for that target, and
 returns a readable report.
 
-Version 1 ships the branded **welcome experience** and the **GIF/menu test harness**: `/start` sends
-the *1-Wellcome* animation and a
-two-column inline menu; every button sends its matching asset (*2-Search*, *3-Surprise*,
-*4-Success*, *5-Not Enough*). The second block of five **🎨 sticker buttons** sends real stickers from
-the "استاکر بله | @persianstalker" pack using **stored `file_id`s**. Each sticker is sent to the bot
-once, saved in `state/` (git-ignored), assigned to one of the five states, and reused afterwards.
-Raw PNG/WEBP uploads, `sendDocument` and `sendPhoto` were tested and rejected: Bale could not render
-them as a sticker.
-Typing a GIF label/key/number triggers the GIF. `--check`, `--list-assets`,
-`--send CHAT_ID ASSET`, `--send-sticker CHAT_ID ASSET` and `--max-updates N` make manual testing
-quick. The exact welcome copy is preserved in the Persian section above.
+Version 1 now separates **admin** and **regular-user** behavior. `/start` for a regular user sends the
+**Wellcome sticker** plus a "coming soon" text and four buttons (features, help, status, support).
+The user menu exposes five features with dedicated messages. Admins are recognized by `ADMIN_IDS`
+and land in a five-section panel: message editing (8 texts, preview/confirm/version history), media
+management (stickers by stored `file_id`; GIFs paused), text broadcasts with progress/stop/history,
+feature statuses (`DEVELOPMENT`/`ACTIVE`/`DISABLED`), and user management (list/search/block/stats/
+direct message). All content and state live in a local SQLite database (`data/`, git-ignored).
 
-The implementation is a small long-polling client (`api.py`) with a method fallback chain
-(`sendAnimation` → `sendVideo` → `sendDocument`) because Bale deployments differ. Handlers never log
-the bot token. The `services/` package already defines providers that read Phase 02 and Phase 03
-outputs, ready to be wired into the real "Stalk person" flow next.
+No GIF is sent by the bot in this version; only the Wellcome sticker is user-facing. Sticker delivery
+uses **stored `file_id`s**; raw PNG/WEBP uploads, `sendDocument` and `sendPhoto` were tested and
+rejected because Bale could not render them as a sticker. `--check`, `--list-assets`,
+`--send-sticker CHAT_ID ASSET` and `--max-updates N` remain for manual testing.
 
 ## 📦 Backup
 

@@ -8,8 +8,6 @@
 |---|---|
 | `images/detective.png` | تصویر خوش‌آمد و هویت بصری Persian Stalker |
 | `images/profile.png` | پروفایل بات |
-| `images/user-menu-example.jpg` | نمونهٔ منوی کاربر (مرجع طراحی) |
-| `images/stalk-menu-example.jpg` | نمونهٔ منوی استاک (مرجع طراحی) |
 
 ## تصاویر استیکر
 

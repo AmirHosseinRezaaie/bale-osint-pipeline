@@ -10,6 +10,7 @@ ENV_FILE = BASE_DIR / ".env"
 ASSETS_DIR = BASE_DIR / "assets"
 LOG_DIR = BASE_DIR / "logs"
 STATE_DIR = BASE_DIR / "state"
+DATA_DIR = BASE_DIR / "data"
 
 DEFAULT_API_BASE = "https://tapi.bale.ai/bot{token}"
 LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
@@ -56,10 +57,14 @@ def _env_float(name: str, default: float) -> float:
 class Settings:
     bot_token: str = ""
     api_base: str = DEFAULT_API_BASE
+    admin_ids: tuple[int, ...] = ()
+    support_id: str = ""
+    channel_url: str = ""
     poll_timeout: float = 30.0
     request_timeout: float = 30.0
     assets_dir: Path = ASSETS_DIR
     state_dir: Path = STATE_DIR
+    database_path: Path = DATA_DIR / "stalker.db"
     log_level: str = "INFO"
     log_file: Path = LOG_DIR / "stalker-bot.log"
     log_max_bytes: int = 2_000_000
@@ -87,17 +92,31 @@ class Settings:
         if level not in LOG_LEVELS:
             raise ValueError("LOG_LEVEL must be DEBUG, INFO, WARNING, ERROR or CRITICAL.")
         api_base = os.getenv("API_BASE", DEFAULT_API_BASE).strip() or DEFAULT_API_BASE
+        admin_ids: list[int] = []
+        for raw in os.getenv("ADMIN_IDS", "").replace(";", ",").split(","):
+            value = raw.strip()
+            if not value:
+                continue
+            try:
+                admin_ids.append(int(value))
+            except ValueError as exc:
+                raise ValueError("ADMIN_IDS must be a comma-separated list of numeric ids.") from exc
         assets = os.getenv("ASSETS_DIR", "").strip()
         assets_dir = (BASE_DIR / assets).resolve() if assets else ASSETS_DIR
         log_file = os.getenv("LOG_FILE", "").strip()
         state = os.getenv("STATE_DIR", "").strip()
+        database = os.getenv("DATABASE_PATH", "").strip()
         return cls(
             bot_token=token,
             api_base=api_base,
+            admin_ids=tuple(admin_ids),
+            support_id=os.getenv("SUPPORT_ID", "").strip(),
+            channel_url=os.getenv("CHANNEL_URL", "").strip(),
             poll_timeout=poll_timeout,
             request_timeout=request_timeout,
             assets_dir=assets_dir,
             state_dir=(BASE_DIR / state).resolve() if state else STATE_DIR,
+            database_path=(BASE_DIR / database).resolve() if database else DATA_DIR / "stalker.db",
             log_level=level,
             log_file=(BASE_DIR / log_file).resolve() if log_file else LOG_DIR / "stalker-bot.log",
             log_max_bytes=max_bytes,

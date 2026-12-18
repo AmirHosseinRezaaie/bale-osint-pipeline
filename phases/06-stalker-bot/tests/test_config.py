@@ -16,11 +16,18 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(settings.assets_dir, BASE_DIR / "assets")
         self.assertIn("{token}", settings.api_base)
         self.assertEqual(settings.state_dir, BASE_DIR / "state")
+        self.assertEqual(settings.admin_ids, ())
+        self.assertEqual(settings.support_id, "")
+        self.assertEqual(settings.database_path, BASE_DIR / "data" / "stalker.db")
 
     def test_environment_values(self):
         env = {
             "BOT_TOKEN": "123:abc",
             "API_BASE": "https://example.test/bot{token}",
+            "ADMIN_IDS": "42, 99",
+            "SUPPORT_ID": "@sample_support",
+            "CHANNEL_URL": "https://ble.ir/sample_channel",
+            "DATABASE_PATH": "data/test.db",
             "POLL_TIMEOUT": "5",
             "REQUEST_TIMEOUT": "10",
             "ASSETS_DIR": "assets",
@@ -33,6 +40,10 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(settings.poll_timeout, 5)
         self.assertEqual(settings.request_timeout, 10)
         self.assertEqual(settings.log_level, "DEBUG")
+        self.assertEqual(settings.admin_ids, (42, 99))
+        self.assertEqual(settings.support_id, "@sample_support")
+        self.assertEqual(settings.channel_url, "https://ble.ir/sample_channel")
+        self.assertEqual(settings.database_path, (BASE_DIR / "data/test.db").resolve())
         self.assertEqual(settings.api_url(), "https://example.test/bot123:abc")
 
     def test_missing_token_is_rejected_when_required(self):
@@ -44,7 +55,8 @@ class ConfigTests(unittest.TestCase):
 
     def test_invalid_values(self):
         for key, value in (("POLL_TIMEOUT", "-1"), ("REQUEST_TIMEOUT", "0"),
-                           ("LOG_LEVEL", "TRACE"), ("LOG_MAX_BYTES", "10")):
+                           ("LOG_LEVEL", "TRACE"), ("LOG_MAX_BYTES", "10"),
+                           ("ADMIN_IDS", "not-a-number")):
             with self.subTest(key=key):
                 with patch.dict(os.environ, {key: value}, clear=True), \
                         patch("stalker_bot.config.load_dotenv"):

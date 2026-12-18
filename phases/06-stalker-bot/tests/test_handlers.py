@@ -7,24 +7,28 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from stalker_bot.assets import load_assets
-from stalker_bot.config import ASSETS_DIR
+from stalker_bot.config import ASSETS_DIR, Settings
 from stalker_bot.handlers import BotHandlers
-from stalker_bot.sticker_vault import StickerVault
+from stalker_bot.storage import Storage
 
 
 class FakeAPI:
     def __init__(self):
         self.messages = []
-        self.gifs = []
         self.stickers = []
         self.answers = []
+        self.deleted = []
+        self.next_id = 1
 
     def send_message(self, chat_id, text, reply_markup=None, parse_mode=None):
-        self.messages.append({"chat_id": chat_id, "text": text, "reply_markup": reply_markup,
-                              "parse_mode": parse_mode})
-
-    def send_gif(self, chat_id, gif, *, webm=None, caption=None):
-        self.gifs.append({"chat_id": chat_id, "gif": Path(gif).name, "caption": caption})
+        message_id = self.next_id
+        self.next_id += 1
+        self.messages.append({
+            "chat_id": chat_id, "text": text,
+            "reply_markup": reply_markup, "parse_mode": parse_mode,
+            "message_id": message_id,
+        })
+        return {"message_id": message_id}
 
     def send_sticker(self, chat_id, file_id):
         self.stickers.append({"chat_id": chat_id, "file_id": file_id})
@@ -32,94 +36,109 @@ class FakeAPI:
     def answer_callback_query(self, callback_id, text=None):
         self.answers.append({"id": callback_id, "text": text})
 
+    def delete_message(self, chat_id, message_id):
+        self.deleted.append(message_id)
+
 
 class HandlerTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.api = FakeAPI()
-        self.vault = StickerVault(Path(self.temp.name) / "stickers.json")
+        self.db = Storage(Path(self.temp.name) / "bot.db")
+        self.db.set_media("sticker", "welcome", "welcome-file-id")
+        self.settings = Settings(
+            admin_ids=(42,),
+            support_id="@sample_support",
+            channel_url="https://ble.ir/sample_channel",
+        )
         self.handlers = BotHandlers(
-            self.api, load_assets(ASSETS_DIR), logging.getLogger(f"handler-test-{id(self)}"),
-            vault=self.vault,
+            self.api, load_assets(ASSETS_DIR),
+            logging.getLogger(f"handler-test-{id(self)}"),
+            storage=self.db, settings=self.settings,
         )
 
     def tearDown(self):
+        self.db.close()
         self.temp.cleanup()
 
-    def _message(self, text, chat_id=7):
-        return {"message": {"chat": {"id": chat_id}, "from": {"first_name": "Sample"}, "text": text}}
+    def _message(self, text, user_id=100, chat_id=7):
+        return {"message": {"chat": {"id": chat_id},
+                            "from": {"id": user_id, "first_name": "Sample", "username": "sample"},
+                            "text": text}}
 
-    def test_start_sends_welcome_gif_then_menu(self):
+    def _callback(self, data, user_id=100, chat_id=7):
+        return {"callback_query": {"id": "cb", "data": data,
+                                   "message": {"chat": {"id": chat_id}},
+                                   "from": {"id": user_id, "first_name": "Sample"}}}
+
+    def test_regular_start_sends_welcome_sticker_text_and_menu(self):
         self.handlers.handle_update(self._message("/start"))
-        self.assertEqual(self.api.gifs[0]["gif"], "welcome.gif")
-        self.assertEqual(len(self.api.messages), 1)
-        self.assertIn("PERSIAN STALKER", self.api.messages[0]["text"])
-        self.assertEqual(self.api.messages[0]["parse_mode"], "Markdown")
-        buttons = [b for row in self.api.messages[0]["reply_markup"]["inline_keyboard"] for b in row]
-        self.assertEqual(len(buttons), 10)
+        self.assertEqual(self.api.stickers[0]["file_id"], "welcome-file-id")
+        self.assertIn("در حال آماده‌سازی", self.api.messages[0]["text"])
+        texts = [
+            button["text"]
+            for row in self.api.messages[0]["reply_markup"]["keyboard"]
+            for button in row
+        ]
+        self.assertIn("🔍 جست‌وجوی جدید", texts)
+        self.assertIn("💬 پشتیبانی", texts)
+        self.assertIsNotNone(self.db.get_user(100))
 
-    def test_callback_sends_the_requested_gif(self):
-        self.handlers.handle_update({
-            "callback_query": {
-                "id": "cb1", "data": "gif:success",
-                "message": {"chat": {"id": 7}}, "from": {"id": 9},
-            }
-        })
-        self.assertEqual(self.api.answers[0]["id"], "cb1")
-        self.assertEqual(self.api.gifs[0]["gif"], "success.gif")
-        self.assertIn("4-Success", self.api.gifs[0]["caption"])
-
-    def test_sticker_callback_sends_a_sticker(self):
-        self.vault.assign("success", "stored-file-id")
-        self.handlers.handle_update({
-            "callback_query": {
-                "id": "cb-sticker", "data": "sticker:success",
-                "message": {"chat": {"id": 7}}, "from": {"id": 9},
-            }
-        })
-        self.assertEqual(self.api.stickers[0]["file_id"], "stored-file-id")
-        self.assertEqual(self.api.gifs, [])
-
-    def test_incoming_sticker_is_captured_and_assigned(self):
-        self.handlers.handle_update({
-            "message": {
-                "chat": {"id": 7},
-                "sticker": {"file_id": "sticker-file-id", "file_unique_id": "u1", "emoji": "✅"},
-            }
-        })
-        self.assertEqual(self.vault.pending_count(), 1)
-        self.handlers.handle_update({
-            "callback_query": {"id": "cb-assign", "data": "assign:success",
-                               "message": {"chat": {"id": 7}}}
-        })
-        self.assertEqual(self.vault.get("success"), "sticker-file-id")
-
-    def test_unassigned_sticker_asks_for_file_id(self):
-        self.handlers.handle_update({
-            "callback_query": {"id": "cb-empty", "data": "sticker:success",
-                               "message": {"chat": {"id": 7}}}
-        })
+    def test_admin_start_opens_admin_panel_without_sticker(self):
+        self.handlers.handle_update(self._message("/start", user_id=42))
         self.assertEqual(self.api.stickers, [])
-        self.assertIn("file_id", self.api.messages[0]["text"])
+        self.assertIn("پنل مدیریت", self.api.messages[0]["text"])
+        texts = [
+            button["text"]
+            for row in self.api.messages[0]["reply_markup"]["keyboard"]
+            for button in row
+        ]
+        self.assertIn("💬 مدیریت پیام‌ها", texts)
 
-    def test_text_label_sends_the_same_gif(self):
-        self.handlers.handle_update(self._message("4-Success"))
-        self.assertEqual(self.api.gifs[0]["gif"], "success.gif")
-        self.handlers.handle_update(self._message("5"))
-        self.assertEqual(self.api.gifs[1]["gif"], "not-enough.gif")
+    def test_features_button_shows_user_main_menu(self):
+        self.handlers.handle_update(self._callback("u:features"))
+        texts = [
+            button["text"]
+            for row in self.api.messages[0]["reply_markup"]["keyboard"]
+            for button in row
+        ]
+        self.assertIn("🔍 جست‌وجوی جدید", texts)
+        self.assertIn("⚙️ تنظیمات", texts)
 
-    def test_menu_command_and_unknown_text(self):
-        self.handlers.handle_update(self._message("/menu"))
-        self.assertIn("منوی تست", self.api.messages[0]["text"])
-        self.handlers.handle_update(self._message("چیز نامعتبر"))
-        self.assertIn("نشناختم", self.api.messages[1]["text"])
-        self.assertEqual(self.api.messages[1]["reply_markup"]["inline_keyboard"][0][0]["callback_data"],
-                         "gif:welcome")
+    def test_feature_button_sends_its_message_and_back_keyboard(self):
+        self.handlers.handle_update(self._callback("feat:search"))
+        self.assertIn("موتور جست‌وجو", self.api.messages[0]["text"])
+        callbacks = [
+            button["callback_data"]
+            for row in self.api.messages[0]["reply_markup"]["inline_keyboard"]
+            for button in row
+        ]
+        self.assertEqual(callbacks, ["u:features", "u:support"])
 
-    def test_back_to_menu_callback(self):
-        self.handlers.handle_update({"callback_query": {"id": "cb2", "data": "menu:main",
-                                                      "message": {"chat": {"id": 7}}}})
-        self.assertIn("منوی تست", self.api.messages[0]["text"])
+    def test_support_includes_env_contacts(self):
+        self.handlers.handle_update(self._callback("u:support"))
+        text = self.api.messages[0]["text"]
+        self.assertIn("@sample_support", text)
+        self.assertIn("https://ble.ir/sample_channel", text)
+
+    def test_reply_keyboard_text_opens_feature(self):
+        self.handlers.handle_update(self._message("🔍 جست‌وجوی جدید"))
+        self.assertIn("موتور جست‌وجو", self.api.messages[0]["text"])
+
+    def test_admin_reply_keyboard_text_opens_panel(self):
+        self.handlers.handle_update(self._message("💬 مدیریت پیام‌ها", user_id=42))
+        self.assertIn("مدیریت پیام‌های بات", self.api.messages[0]["text"])
+
+    def test_reply_keyboard_navigation_replaces_the_previous_message(self):
+        self.handlers.handle_update(self._message("/start"))
+        self.handlers.handle_update(self._message("🔍 جست‌وجوی جدید"))
+        self.assertEqual(self.api.deleted, [1])
+
+    def test_blocked_user_is_denied(self):
+        self.db.touch_user(100, "sample", "Sample")
+        self.db.set_blocked(100, True)
+        self.handlers.handle_update(self._message("/start", user_id=100))
+        self.assertIn("مسدود", self.api.messages[0]["text"])
 
 
 if __name__ == "__main__":

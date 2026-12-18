@@ -10,6 +10,7 @@ from .config import Settings
 from .handlers import BotHandlers
 from .logging_setup import configure_logging
 from .runner import BotRunner
+from .storage import Storage
 from .sticker_vault import StickerVault
 
 
@@ -20,8 +21,6 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--check", action="store_true", help="Verify the bot token with getMe")
     parser.add_argument("--list-assets", action="store_true", help="List the five GIF assets")
-    parser.add_argument("--send", nargs=2, metavar=("CHAT_ID", "ASSET"),
-                        help="Send one GIF to a chat and exit (e.g. 12345 success)")
     parser.add_argument("--send-sticker", nargs=2, metavar=("CHAT_ID", "ASSET"),
                         help="Send one sticker to a chat and exit (e.g. 12345 success)")
     parser.add_argument("--max-updates", type=int, default=0,
@@ -61,27 +60,16 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Bot is reachable: @{username}" if username else "Bot is reachable.")
             return 0
 
-        if args.send:
-            chat_id, wanted = args.send
-            asset = asset_for_text(assets, wanted)
-            if asset is None:
-                print(f"Unknown asset: {wanted}. Use --list-assets.", file=sys.stderr)
-                return 1
-            api.send_gif(
-                chat_id, asset.gif, webm=asset.webm,
-                caption=f"{asset.emoji} {asset.label}\n{asset.caption}",
-            )
-            print(f"Sent {asset.label} to {chat_id}.")
-            return 0
-
         if args.send_sticker:
             chat_id, wanted = args.send_sticker
             asset = asset_for_text(assets, wanted)
             if asset is None or asset.sticker is None:
                 print(f"Unknown sticker asset: {wanted}. Use --list-assets.", file=sys.stderr)
                 return 1
-            vault = StickerVault(settings.state_dir / "sticker_ids.json")
-            file_id = vault.get(asset.key)
+            storage = Storage(settings.database_path)
+            db_key = {"not_enough": "no_result"}.get(asset.key, asset.key)
+            file_id = storage.media("sticker", db_key)
+            storage.close()
             if not file_id:
                 print("No saved file_id for this sticker. Send it to the bot once and assign it.",
                       file=sys.stderr)
@@ -90,11 +78,22 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Sent saved sticker {asset.label} to {chat_id}.")
             return 0
 
+        storage = Storage(settings.database_path)
         vault = StickerVault(settings.state_dir / "sticker_ids.json")
-        handlers = BotHandlers(api, assets, logger, vault=vault)
+        storage.seed_sticker_ids(
+            {key: value for key, value in
+             ((state, vault.get(state)) for state in vault.state_keys())
+             if value}
+        )
+        handlers = BotHandlers(
+            api, assets, logger, storage=storage, settings=settings,
+        )
         runner = BotRunner(api, handlers, logger, poll_timeout=settings.poll_timeout)
         logger.info("Stalker bot started; assets=%d", len(assets))
-        runner.run_forever(max_updates=max(0, args.max_updates))
+        try:
+            runner.run_forever(max_updates=max(0, args.max_updates))
+        finally:
+            storage.close()
         return 0
     except KeyboardInterrupt:
         print("Stalker bot interrupted by user.", file=sys.stderr)

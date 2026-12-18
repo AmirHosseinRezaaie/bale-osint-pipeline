@@ -124,3 +124,15 @@ class BaleBotAPI:
         data: dict[str, Any] = {"chat_id": chat_id, "sticker": file_id}
         self.last_send_method = "sendSticker"
         return self._post("sendSticker", data=data)
+
+    def send_animation(self, chat_id: int | str, file_id: str) -> Any:
+        """Send an existing GIF/animation by file_id (admin media preview)."""
+        data: dict[str, Any] = {"chat_id": chat_id, "animation": file_id}
+        return self._post("sendAnimation", data=data)
+
+    def delete_message(self, chat_id: int | str, message_id: int) -> None:
+        """Best-effort removal of an old menu message (the API may refuse old ids)."""
+        try:
+            self._post("deleteMessage", data={"chat_id": chat_id, "message_id": message_id})
+        except BotAPIError:
+            pass
