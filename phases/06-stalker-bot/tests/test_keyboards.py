@@ -48,7 +48,7 @@ class KeyboardTests(unittest.TestCase):
 
     def test_admin_messages_has_eight_editable_texts(self):
         callbacks = [item for item in _callbacks(admin_messages_keyboard()) if item.startswith("a:msg:")]
-        self.assertEqual(len(callbacks), 8)
+        self.assertEqual(len(callbacks), 11)
 
     def test_feature_actions(self):
         callbacks = _callbacks(feature_actions_keyboard("search"))

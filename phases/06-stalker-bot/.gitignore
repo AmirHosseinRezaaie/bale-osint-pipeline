@@ -16,6 +16,7 @@ __pycache__/
 logs/
 data/
 state/
+sessions/
 _backup/
 _notes/
 

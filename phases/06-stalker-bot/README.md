@@ -27,10 +27,10 @@
 | **یوزرنیم بات** | [@persianstalker_bot](https://ble.ir/persianstalker_bot) |
 | **پلتفرم** | بله (Bale) |
 | **توضیح کوتاه** | ابزار هوشمند جست‌وجو، جمع‌آوری و تحلیل ردپای دیجیتال در تلگرام؛ سریع، دقیق و کاربردی. |
-| **وضعیت** | 🚀 نسخهٔ اول محصول — شروع با استیکر خوش‌آمد، پنل مدیر و مدیریت پیام/رسانه/قابلیت/کاربر |
+| **وضعیت** | 🚀 نسخهٔ اول محصول — جست‌وجوی سراسری فعال، شروع با استیکر، پنل مدیر و مدیریت محتوا |
 
 > [!NOTE]
-> **نسخهٔ اول:** بات با برند **Persian Stalker** ثبت شده و تجربهٔ شروع با **استیکر خوش‌آمد**، منوی کاربر و **پنل مدیر** آماده است. ارسال گیف به کاربر فعلاً غیرفعال است تا نسخهٔ اصلاح‌شدهٔ گیف‌ها جایگزین شود؛ مدیریت گیف در پنل مدیر فعال است. اتصال کامل موتور استاک (فاز ۰۲ و ۰۳) در گام بعدی محصول انجام می‌شود.
+> **نسخهٔ اول:** بات با برند **Persian Stalker** ثبت شده و تجربهٔ شروع با **استیکر خوش‌آمد**، منوی کاربر، **پنل مدیر** و **جست‌وجوی سراسری** آماده است. جست‌وجو با کلمات کاربر روی همهٔ سشن‌های متصل انجام می‌شود، نتایج را گروه‌بندی و صفحه‌بندی می‌کند و هر نتیجه را به‌صورت لینک قابل‌کلیک نشان می‌دهد. ارسال گیف به کاربر فعلاً غیرفعال است تا نسخهٔ اصلاح‌شدهٔ گیف‌ها جایگزین شود؛ مدیریت گیف در پنل مدیر فعال است.
 
 > [!WARNING]
 > **استفادهٔ مسئولانه:** این بات برای بررسی آیدی‌هایی است که خودت یا سازمانت مجاز به بررسی آن‌ها هستید. استاک بدون رضایت، ذخیره‌سازی نامحدود و انتشار دادهٔ افراد خارج از محدودهٔ پروژه و ریسک حقوقی/اخلاقی است.
@@ -87,7 +87,7 @@
 
 | بخش | امکانات |
 |---|---|
-| 💬 مدیریت پیام‌ها | ویرایش ۸ متن ثابت با پیش‌نمایش، تأیید، ذخیره و نسخهٔ قبلی |
+| 💬 مدیریت پیام‌ها | ویرایش ۱۱ متن ثابت با پیش‌نمایش، تأیید، ذخیره و نسخهٔ قبلی |
 | 🎞️ مدیریت گیف و استیکر | جایگزینی/حذف استیکرها و گیف‌ها با `file_id`؛ ارسال گیف به کاربر فعلاً غیرفعال |
 | 📢 اطلاع‌رسانی | اطلاع‌رسانی متنی به همه، پیش‌نمایش، تأیید، ارسال دسته‌ای، توقف و تاریخچه |
 | 🚀 مدیریت قابلیت‌ها | وضعیت DEVELOPMENT/ACTIVE/DISABLED + فعال/غیرفعال با تأیید + ویرایش پیام |
@@ -95,6 +95,57 @@
 
 > [!IMPORTANT]
 > **آیدی مدیر با آیدی پشتیبانی فرق دارد:** مدیران از `ADMIN_IDS` (عددی) شناخته می‌شوند؛ `SUPPORT_ID` فقط برای نمایش راه ارتباطی به کاربران است.
+
+## 🔍 جست‌وجوی سراسری
+
+با انتخاب **🔍 جست‌وجوی جدید** از منوی کاربر، بات پیام زیر را می‌فرستد:
+
+```text
+خوش اومدی به جستجوگر ردپاهای بله!
+اینجام تا بهت نشون بدم که تو کل بله چه اشخاصی ، چه زمانی و کجا این کلمه ای که گفتی رو استفاده کردن...
+🕵️‍♂️ پس کلمه مدنظرت رو بفرست:
+
+قیمت هر سرچ - 1 سکه 💰
+```
+
+سپس کلمهٔ کاربر را روی **تمام توکن‌ها/سشن‌های متصل** جست‌وجو می‌کند:
+
+- جست‌وجو با `SearchMessages` و صفحه‌بندی `SearchMessageMore` انجام می‌شود؛ ابتدا با کوئری متنی خالص (`searchPieceText`) و در صورت نیاز با `searchScopeCondition` جایگزین (۱ و ۲).
+- نتایج از همهٔ سشن‌ها جمع، بر اساس `(peer, rid)` **حذف تکراری** و بر اساس **ارتباط و تازگی** مرتب می‌شوند.
+- هر صفحه حداکثر **۱۰ نتیجه** دارد؛ هر نتیجه یک خط شامل ایموجی نوع، متن کوتاه و **لینک قابل‌کلیک** است:
+
+```text
+🖼 [متن کوتاه پیام](https://ble.ir/sample_channel/123/1790000000000)
+📄 [متن کوتاه پیام](https://ble.ir/sample_channel/456/1790000000001)
+```
+
+- زیر پیام، **۱۰ دکمهٔ فیلتر** (همه + ۹ نوع) و دکمه‌های **⏪ ◀️ ▶️ ⏩** برای صفحهٔ اول/قبل/بعد/آخر قرار دارد.
+- نوع هر نتیجه از ایموجی ابتدای خط مشخص می‌شود: 👥 گروه، 📢 کانال، 🤖 ربات، 🖼 تصویر، 🎬 ویدیو، 📄 متن، 🔗 وب، 🎧 صدا، 💬 گفت‌وگو.
+- هر نتیجه ممکن است در چند فیلتر ظاهر شود (مثلاً یک تصویر در کانال هم در «تصویر» و هم در «کانال»).
+- قالب لینک عمومی کانال به‌صورت `https://ble.ir/<username>/<rid>/<date>` است. برای گروه‌های بدون یوزرنیم، قالب `https://ble.ir/c/<peer_id>/<rid>/<date>` استفاده می‌شود؛ اگر در دیپلوی شما متفاوت بود، با `SEARCH_LINK_TEMPLATE` و `SEARCH_PRIVATE_LINK_TEMPLATE` تنظیمش کن.
+- نتایج جست‌وجو **در دیتابیس ذخیره نمی‌شوند** و فقط در حافظهٔ بات برای صفحه‌بندی نگه داشته می‌شوند.
+- هر جست‌وجو **۱ سکه** هزینه دارد. سکهٔ اولیهٔ هر کاربر با `INITIAL_COINS` تعیین می‌شود.
+
+### اتصال سشن‌های جست‌وجو
+
+بات برای جست‌وجو به توکن **سشن‌های کاربری** نیاز دارد (نه توکن بات). توکن‌ها به ترتیب از این منابع خوانده و یکتا می‌شوند:
+
+1. `SEARCH_TOKEN` در `.env` (یک توکن)
+2. `SEARCH_TOKENS_FILE` (یک توکن در هر خط)
+3. `SEARCH_SESSIONS_FILE` (مانیفست سشن‌های فاز ۰۵)
+4. `SEARCH_SESSIONS_DIR` و پوشهٔ محلی `sessions/` (فایل‌های `*.token`)
+5. در صورت نبود هیچ توکنی، `BALE_TOKEN` از `../03-collection/.env` به‌عنوان fallback
+
+پیش‌فرض‌ها به `../05-join-manager/input/sessions.json` و `../05-join-manager/sessions` اشاره می‌کنند. نمونهٔ محلی:
+
+```powershell
+mkdir sessions
+Set-Content sessions\main.token "<user-session-token>"
+# یا:
+Set-Content sessions\tokens.txt "<user-session-token>"
+```
+
+هیچ‌کدام از این مسیرها و فایل‌ها در گیت نیستند.
 
 ### ⌨️ منوی داخل باکس تایپ
 
@@ -182,6 +233,7 @@ flowchart TD
 │   ├── admin.py           ← پنل مدیر (پیام/رسانه/قابلیت/کاربر/اطلاع‌رسانی)
 │   ├── storage.py         ← SQLite: پیام‌ها، نسخه‌ها، رسانه، کاربران
 │   ├── sticker_vault.py   ← مهاجرت file_idهای محلی
+│   ├── search.py          ← جست‌وجوی سراسری سشن‌ها، دسته‌بندی، حذف تکراری و رندر
 │   ├── runner.py          ← long polling
 │   └── services/          ← اتصال آیندهٔ فاز ۰۲ و ۰۳
 ├── assets/
@@ -252,6 +304,18 @@ python -m stalker_bot --max-updates 5
 | `SUPPORT_ID` | خالی | آیدی پشتیبانی برای نمایش به کاربر |
 | `CHANNEL_URL` | خالی | لینک کانال اخبار |
 | `DATABASE_PATH` | `data/stalker.db` | دیتابیس SQLite (git-ignored) |
+| `SEARCH_TOKEN` | خالی | یک توکن سشن کاربری برای جست‌وجو |
+| `SEARCH_TOKENS_FILE` | `sessions/tokens.txt` | فایل توکن‌ها (یک توکن در هر خط) |
+| `SEARCH_SESSIONS_FILE` | `../05-join-manager/input/sessions.json` | مانیفست سشن‌ها |
+| `SEARCH_SESSIONS_DIR` | `../05-join-manager/sessions` | پوشهٔ `*.token` |
+| `SEARCH_MAX_PAGES` | `5` | سقف صفحه‌ها برای هر سشن |
+| `SEARCH_MAX_RESULTS` | `200` | سقف نتایج ذخیره‌شده برای هر جست‌وجو |
+| `SEARCH_PAGE_SIZE` | `10` | تعداد نتیجه در هر صفحهٔ بات |
+| `SEARCH_TIMEOUT` / `SEARCH_CONCURRENCY` | `20` / `4` | تایم‌اوت و هم‌زمانی سشن‌ها |
+| `SEARCH_LINK_TEMPLATE` | `https://ble.ir/{nick}/{rid}/{date}` | لینک پیام‌های کانال/گروه عمومی |
+| `SEARCH_PRIVATE_LINK_TEMPLATE` | `https://ble.ir/c/{peer_id}/{rid}/{date}` | لینک پیام‌های بدون یوزرنیم |
+| `SEARCH_FALLBACK_ENV_FILE` | `../03-collection/.env` | توکن fallback در صورت نبود سشن |
+| `INITIAL_COINS` | `10` | سکهٔ اولیهٔ هر کاربر |
 | `LOG_LEVEL` | `INFO` | سطح لاگ |
 | `LOG_FILE` | `logs/stalker-bot.log` | فایل لاگ چرخشی |
 
@@ -279,7 +343,7 @@ Bale API شبیه Telegram Bot API است، اما همهٔ methodها در هم
 | `bot_features` | وضعیت `DEVELOPMENT`/`ACTIVE`/`DISABLED` و کلید پیام هر قابلیت |
 | `bot_media` | `file_id` استیکرها/گیف‌ها به‌ازای هر کاربرد |
 | `bot_media_versions` | تاریخچهٔ تغییر رسانه |
-| `bot_users` | کاربران، وضعیت مسدود، تعداد درخواست و زمان |
+| `bot_users` | کاربران، وضعیت مسدود، تعداد درخواست، سکه و زمان |
 | `broadcasts` / `broadcast_logs` | اطلاع‌رسانی و نتیجهٔ ارسال به هر کاربر |
 | `admin_logs` | ثبت عملیات مدیر |
 
@@ -326,10 +390,19 @@ returns a readable report.
 Version 1 now separates **admin** and **regular-user** behavior. `/start` for a regular user sends the
 **Wellcome sticker** plus a "coming soon" text and four buttons (features, help, status, support).
 The user menu exposes five features with dedicated messages. Admins are recognized by `ADMIN_IDS`
-and land in a five-section panel: message editing (8 texts, preview/confirm/version history), media
+and land in a five-section panel: message editing (11 texts, preview/confirm/version history), media
 management (stickers by stored `file_id`; GIFs paused), text broadcasts with progress/stop/history,
 feature statuses (`DEVELOPMENT`/`ACTIVE`/`DISABLED`), and user management (list/search/block/stats/
 direct message). All content and state live in a local SQLite database (`data/`, git-ignored).
+
+Global search is live: the user sends a keyword, the bot queries every connected user session with
+`SearchMessages`/`SearchMessageMore`, deduplicates results across sessions by `(peer, rid)`, sorts by
+relevance and activity, and renders up to 10 linked results per page. Every line starts with one of
+the nine type emojis (group, channel, bot, photo, video, text, web, audio, chat); filter buttons for
+all nine types and first/prev/next/last page arrows sit under the message. Search result state is
+memory-only; each search costs one coin from the user's balance. User session tokens are read from
+`SEARCH_TOKEN`, a token file, the Phase 04/05 session manifest, `*.token` folders, or the local
+Phase 03 `BALE_TOKEN` fallback; none of them are ever logged or committed.
 
 No GIF is sent by the bot in this version; only the Wellcome sticker is user-facing. Sticker delivery
 uses **stored `file_id`s**; raw PNG/WEBP uploads, `sendDocument` and `sendPhoto` were tested and

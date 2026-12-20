@@ -19,6 +19,10 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(settings.admin_ids, ())
         self.assertEqual(settings.support_id, "")
         self.assertEqual(settings.database_path, BASE_DIR / "data" / "stalker.db")
+        self.assertEqual(settings.search_page_size, 10)
+        self.assertEqual(settings.search_max_pages, 5)
+        self.assertEqual(settings.initial_coins, 10)
+        self.assertEqual(settings.search_link_template, "https://ble.ir/{nick}/{rid}/{date}")
 
     def test_environment_values(self):
         env = {
@@ -33,6 +37,15 @@ class ConfigTests(unittest.TestCase):
             "ASSETS_DIR": "assets",
             "LOG_LEVEL": "DEBUG",
             "LOG_FILE": "logs/test.log",
+            "SEARCH_TOKEN": "user-token",
+            "SEARCH_MAX_PAGES": "3",
+            "SEARCH_MAX_RESULTS": "50",
+            "SEARCH_PAGE_SIZE": "7",
+            "SEARCH_TIMEOUT": "9",
+            "SEARCH_CONCURRENCY": "2",
+            "SEARCH_LINK_TEMPLATE": "https://ble.ir/{nick}/{rid}/{date}",
+            "SEARCH_PRIVATE_LINK_TEMPLATE": "https://ble.ir/c/{peer_id}/{rid}/{date}",
+            "INITIAL_COINS": "4",
         }
         with patch.dict(os.environ, env, clear=True), patch("stalker_bot.config.load_dotenv"):
             settings = Settings.from_environment()
@@ -44,6 +57,13 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(settings.support_id, "@sample_support")
         self.assertEqual(settings.channel_url, "https://ble.ir/sample_channel")
         self.assertEqual(settings.database_path, (BASE_DIR / "data/test.db").resolve())
+        self.assertEqual(settings.search_token, "user-token")
+        self.assertEqual(settings.search_max_pages, 3)
+        self.assertEqual(settings.search_max_results, 50)
+        self.assertEqual(settings.search_page_size, 7)
+        self.assertEqual(settings.search_timeout, 9)
+        self.assertEqual(settings.search_concurrency, 2)
+        self.assertEqual(settings.initial_coins, 4)
         self.assertEqual(settings.api_url(), "https://example.test/bot123:abc")
 
     def test_missing_token_is_rejected_when_required(self):
@@ -56,7 +76,9 @@ class ConfigTests(unittest.TestCase):
     def test_invalid_values(self):
         for key, value in (("POLL_TIMEOUT", "-1"), ("REQUEST_TIMEOUT", "0"),
                            ("LOG_LEVEL", "TRACE"), ("LOG_MAX_BYTES", "10"),
-                           ("ADMIN_IDS", "not-a-number")):
+                           ("ADMIN_IDS", "not-a-number"),
+                           ("SEARCH_MAX_PAGES", "0"), ("SEARCH_PAGE_SIZE", "0"),
+                           ("SEARCH_CONCURRENCY", "0"), ("INITIAL_COINS", "-1")):
             with self.subTest(key=key):
                 with patch.dict(os.environ, {key: value}, clear=True), \
                         patch("stalker_bot.config.load_dotenv"):

@@ -164,8 +164,10 @@ status: JOINED | ALREADY_MEMBER | DRY_RUN | JOIN_NOT_CONFIRMED | INVITE_REQUIRED
 ```text
 input:  Bale bot updates (long polling) + BOT_TOKEN + ADMIN_IDS/SUPPORT_ID/CHANNEL_URL
         + assets/stickers + local SQLite (messages/media/users/features/broadcasts)
+        + user-session tokens (env/manifest/folders) for global search
 output: user start (Wellcome sticker + text + four buttons), user feature menus
         + admin panel (messages/media/broadcast/features/users)
+        + global search results (deduped, typed, linked, 10 per page)
         + sendSticker with stored file_id (no user-facing GIF in this version)
 future: Phase 02 groups + Phase 03 messages → stalk report
 ```
@@ -176,6 +178,7 @@ future: Phase 02 groups + Phase 03 messages → stalk report
 - مدیران با `ADMIN_IDS` (عددی) شناخته می‌شوند و مستقل از `SUPPORT_ID` هستند.
 - منوی دائمی (reply keyboard) در باکس تایپ قرار می‌گیرد؛ هنگام ناوبری، پیام منوی قبلی با `deleteMessage` حذف می‌شود تا فقط یک منو روی صفحه بماند.
 - مدیریت رسانه هم استیکر و هم گیف را با `file_id` پوشش می‌دهد؛ ارسال گیف به کاربر در این نسخه غیرفعال است.
+- جست‌وجوی سراسری از `SearchMessages`/`SearchMessageMore` روی همهٔ توکن‌های کاربری استفاده می‌کند؛ نتایج در حافظه می‌مانند، با `(peer, rid)` یکتا و بر اساس ارتباط/تازگی مرتب می‌شوند. داده‌ای در دیتابیس ذخیره نمی‌شود.
 - دارایی‌ها عمومی‌اند؛ `state/`، `data/`، `_notes/`، `_backup/`، `logs/` و `.env` خارج از گیت می‌مانند.
 - گیف‌ها در این نسخه ارسال نمی‌شوند؛ مدیریت آن‌ها برای نسخهٔ بعدی رزرو شده است.
 

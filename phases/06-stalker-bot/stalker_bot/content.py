@@ -21,12 +21,35 @@ MAINTENANCE_TEXT = (
     "به‌محض تکمیل، از طریق اطلاع‌رسانی بات خبر می‌دهیم."
 )
 
-SEARCH_TEXT = (
+OLD_SEARCH_TEXT = (
     "🔍 *موتور جست‌وجو هنوز آماده نیست!*\n\n"
     "کارآگاه عزیز، موتور ردیابی ما در حال طی آخرین مراحل توسعه است.\n\n"
     "به‌زودی می‌تونی جست‌وجوهات رو شروع کنی و ردپاهای دیجیتال رو در دنیای تلگرام دنبال کنی.\n\n"
     "⏳ کمی صبور باش؛ اولین مأموریتت نزدیکه!\n\n"
     "*The Hunt Hasn't Started Yet!* 🕵️‍♂️"
+)
+
+SEARCH_TEXT = (
+    "خوش اومدی به جستجوگر ردپاهای بله!\n"
+    "اینجام تا بهت نشون بدم که تو کل بله چه اشخاصی ، چه زمانی و کجا این کلمه ای که گفتی رو "
+    "استفاده کردن...\n"
+    "🕵️‍♂️ پس کلمه مدنظرت رو بفرست:\n\n"
+    "قیمت هر سرچ - 1 سکه 💰"
+)
+
+SEARCH_NO_RESULTS_TEXT = (
+    "🔍 *هیچ پیامی برای «{keyword}» پیدا نشد!*\n\n"
+    "کارآگاه عزیز، شاید این ردپا هنوز ثبت نشده باشه. یک کلمهٔ دیگه امتحان کن یا به منوی اصلی برگرد."
+)
+
+SEARCH_ERROR_TEXT = (
+    "❌ *جست‌وجو در حال حاضر ممکن نیست!*\n\n"
+    "اتصال سشن‌های جست‌وجو برقرار نشد. کمی بعد دوباره تلاش کن یا با پشتیبانی در تماس باش."
+)
+
+SEARCH_NOT_ENOUGH_TEXT = (
+    "🪙 *سکه‌هایت برای این جست‌وجو کافی نیست!*\n\n"
+    "هر جست‌وجو ۱ سکه هزینه دارد. برای دریافت سکه یا شارژ، با پشتیبانی در تماس باش."
 )
 
 ARCHIVE_TEXT = (
@@ -141,6 +164,9 @@ MESSAGE_DEFAULTS: dict[str, str] = {
     "ai": AI_TEXT,
     "settings": SETTINGS_TEXT,
     "error": ERROR_TEXT,
+    "search_no_results": SEARCH_NO_RESULTS_TEXT,
+    "search_error": SEARCH_ERROR_TEXT,
+    "search_not_enough": SEARCH_NOT_ENOUGH_TEXT,
     "support": SUPPORT_TEXT,
     "features_intro": FEATURES_INTRO,
     "help": HELP_TEXT,
@@ -156,6 +182,9 @@ MESSAGE_LABELS: dict[str, str] = {
     "ai": "🧠 پیام تحلیل هوشمند",
     "settings": "⚙️ پیام تنظیمات",
     "error": "❌ پیام خطا",
+    "search_no_results": "🔍 پیام نبود نتیجه",
+    "search_error": "❌ پیام خطای جست‌وجو",
+    "search_not_enough": "🪙 پیام کمبود سکه",
 }
 
 FEATURE_DEFS: dict[str, dict[str, str]] = {

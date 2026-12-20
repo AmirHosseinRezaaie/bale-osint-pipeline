@@ -11,6 +11,9 @@ ASSETS_DIR = BASE_DIR / "assets"
 LOG_DIR = BASE_DIR / "logs"
 STATE_DIR = BASE_DIR / "state"
 DATA_DIR = BASE_DIR / "data"
+DEFAULT_SEARCH_SESSIONS_FILE = BASE_DIR.parent / "05-join-manager" / "input" / "sessions.json"
+DEFAULT_SEARCH_SESSIONS_DIR = BASE_DIR.parent / "05-join-manager" / "sessions"
+DEFAULT_TOKENS_FILE = BASE_DIR / "sessions" / "tokens.txt"
 
 DEFAULT_API_BASE = "https://tapi.bale.ai/bot{token}"
 LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
@@ -53,6 +56,14 @@ def _env_float(name: str, default: float) -> float:
     return default if raw is None else float(raw)
 
 
+def _env_path(name: str, default: Path) -> Path:
+    raw = os.getenv(name)
+    if raw is None or not raw.strip():
+        return default
+    path = Path(raw.strip()).expanduser()
+    return path.resolve() if path.is_absolute() else (BASE_DIR / path).resolve()
+
+
 @dataclass(frozen=True)
 class Settings:
     bot_token: str = ""
@@ -65,6 +76,23 @@ class Settings:
     assets_dir: Path = ASSETS_DIR
     state_dir: Path = STATE_DIR
     database_path: Path = DATA_DIR / "stalker.db"
+    # ------------------------------------------------------------------
+    # Global text search
+    # ------------------------------------------------------------------
+    search_token: str = ""
+    search_tokens_file: Path = DEFAULT_TOKENS_FILE
+    search_sessions_file: Path = DEFAULT_SEARCH_SESSIONS_FILE
+    search_sessions_dir: Path = DEFAULT_SEARCH_SESSIONS_DIR
+    local_sessions_dir: Path = BASE_DIR / "sessions"
+    search_fallback_env_file: Path | None = BASE_DIR.parent / "03-collection" / ".env"
+    search_max_pages: int = 5
+    search_max_results: int = 200
+    search_page_size: int = 10
+    search_timeout: float = 20.0
+    search_concurrency: int = 4
+    search_link_template: str = "https://ble.ir/{nick}/{rid}/{date}"
+    search_private_link_template: str = "https://ble.ir/c/{peer_id}/{rid}/{date}"
+    initial_coins: int = 10
     log_level: str = "INFO"
     log_file: Path = LOG_DIR / "stalker-bot.log"
     log_max_bytes: int = 2_000_000
@@ -81,12 +109,24 @@ class Settings:
             request_timeout = _env_float("REQUEST_TIMEOUT", 30.0)
             max_bytes = _env_int("LOG_MAX_BYTES", 2_000_000)
             backups = _env_int("LOG_BACKUP_COUNT", 5)
+            search_max_pages = _env_int("SEARCH_MAX_PAGES", 5)
+            search_max_results = _env_int("SEARCH_MAX_RESULTS", 200)
+            search_page_size = _env_int("SEARCH_PAGE_SIZE", 10)
+            search_timeout = _env_float("SEARCH_TIMEOUT", 20.0)
+            search_concurrency = _env_int("SEARCH_CONCURRENCY", 4)
+            initial_coins = _env_int("INITIAL_COINS", 10)
         except ValueError as exc:
             raise ValueError("Numeric bot settings contain an invalid value.") from exc
         if poll_timeout < 0 or request_timeout <= 0:
             raise ValueError("POLL_TIMEOUT must be >= 0 and REQUEST_TIMEOUT > 0.")
         if max_bytes < 1024 or backups < 1:
             raise ValueError("LOG_MAX_BYTES must be >= 1024 and LOG_BACKUP_COUNT >= 1.")
+        if min(search_max_pages, search_max_results, search_page_size) < 1:
+            raise ValueError("SEARCH_MAX_PAGES, SEARCH_MAX_RESULTS and SEARCH_PAGE_SIZE must be >= 1.")
+        if search_timeout <= 0 or search_concurrency < 1:
+            raise ValueError("SEARCH_TIMEOUT must be > 0 and SEARCH_CONCURRENCY >= 1.")
+        if initial_coins < 0:
+            raise ValueError("INITIAL_COINS must be zero or positive.")
 
         level = os.getenv("LOG_LEVEL", "INFO").strip().upper()
         if level not in LOG_LEVELS:
@@ -117,6 +157,29 @@ class Settings:
             assets_dir=assets_dir,
             state_dir=(BASE_DIR / state).resolve() if state else STATE_DIR,
             database_path=(BASE_DIR / database).resolve() if database else DATA_DIR / "stalker.db",
+            search_token=os.getenv("SEARCH_TOKEN", "").strip(),
+            search_tokens_file=_env_path("SEARCH_TOKENS_FILE", DEFAULT_TOKENS_FILE),
+            search_sessions_file=_env_path(
+                "SEARCH_SESSIONS_FILE", DEFAULT_SEARCH_SESSIONS_FILE),
+            search_sessions_dir=_env_path(
+                "SEARCH_SESSIONS_DIR", DEFAULT_SEARCH_SESSIONS_DIR),
+            local_sessions_dir=(BASE_DIR / "sessions").resolve(),
+            search_fallback_env_file=_env_path(
+                "SEARCH_FALLBACK_ENV_FILE",
+                BASE_DIR.parent / "03-collection" / ".env",
+            ),
+            search_max_pages=search_max_pages,
+            search_max_results=search_max_results,
+            search_page_size=search_page_size,
+            search_timeout=search_timeout,
+            search_concurrency=search_concurrency,
+            search_link_template=os.getenv(
+                "SEARCH_LINK_TEMPLATE", "https://ble.ir/{nick}/{rid}/{date}").strip()
+            or "https://ble.ir/{nick}/{rid}/{date}",
+            search_private_link_template=os.getenv(
+                "SEARCH_PRIVATE_LINK_TEMPLATE", "https://ble.ir/c/{peer_id}/{rid}/{date}").strip()
+            or "https://ble.ir/c/{peer_id}/{rid}/{date}",
+            initial_coins=initial_coins,
             log_level=level,
             log_file=(BASE_DIR / log_file).resolve() if log_file else LOG_DIR / "stalker-bot.log",
             log_max_bytes=max_bytes,

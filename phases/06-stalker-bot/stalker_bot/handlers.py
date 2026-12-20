@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import uuid
 from typing import Any
 
 from .admin import AdminPanel
@@ -13,7 +14,18 @@ from .keyboards import (
     ADMIN_REPLY_ACTIONS,
     USER_REPLY_ACTIONS,
     feature_keyboard,
+    search_intro_keyboard,
+    search_results_keyboard,
     user_reply_keyboard,
+)
+from .search import (
+    SEARCH_FILTERS,
+    SearchEngine,
+    SearchOutcome,
+    filter_hits,
+    paginate,
+    render_search_page,
+    safe_keyword,
 )
 from .storage import Storage
 
@@ -27,6 +39,7 @@ class BotHandlers:
         *,
         storage: Storage,
         settings: Settings,
+        search_engine: SearchEngine | None = None,
     ):
         self.api = api
         self.assets = assets
@@ -35,6 +48,9 @@ class BotHandlers:
         self.settings = settings
         self.admin = AdminPanel(api, assets, storage, settings, logger)
         self.last_messages: dict[int | str, int] = {}
+        self.search_engine = search_engine or SearchEngine(settings, logger)
+        self.search_state: dict[int, dict[str, Any]] = {}
+        self.search_sessions: dict[str, dict[str, Any]] = {}
 
     # ------------------------------------------------------------------ #
     # Entry
@@ -83,16 +99,22 @@ class BotHandlers:
             return
         command = text.split()[0].split("@")[0].casefold()
         if command == "/start" or text.casefold() in {"شروع مجدد", "start"}:
+            self.search_state.pop(user_id, None)
             self._delete_last(chat_id)
             self.send_user_start(chat_id)
             return
         if command == "/help":
+            self.search_state.pop(user_id, None)
             self._delete_last(chat_id)
             self._send_help(chat_id)
             return
         if text in USER_REPLY_ACTIONS:
+            self.search_state.pop(user_id, None)
             self._delete_last(chat_id)
-            self._dispatch_user_action(chat_id, USER_REPLY_ACTIONS[text])
+            self._dispatch_user_action(chat_id, user_id, USER_REPLY_ACTIONS[text])
+            return
+        if user_id in self.search_state:
+            self._handle_search_keyword(chat_id, user_id, text)
             return
         self._say(chat_id, "از دکمه‌های منو استفاده کن یا /start را بفرست.",
                   user_reply_keyboard())
@@ -163,6 +185,126 @@ class BotHandlers:
         self._say(chat_id, text, feature_keyboard())
 
     # ------------------------------------------------------------------ #
+    # Global search
+    # ------------------------------------------------------------------ #
+
+    def _start_search(self, chat_id: int | str, user_id: int) -> None:
+        feature = self.db.feature("search")
+        if feature and feature["status"] == "DISABLED":
+            self._say(chat_id, self.db.message("maintenance"), user_reply_keyboard())
+            return
+        user = self.db.get_user(user_id)
+        coins = int((user or {}).get("coins", 0) or 0)
+        if coins <= 0:
+            self._send_state_sticker(chat_id, "not_enough")
+            text = self.db.message("search_not_enough")
+            self._say(chat_id, text, search_intro_keyboard())
+            return
+        self._delete_last(chat_id)
+        self.search_state[user_id] = {"stage": "await_keyword"}
+        self._say(chat_id, self.db.message("search"), search_intro_keyboard())
+
+    def _handle_search_keyword(self, chat_id: int | str, user_id: int, text: str) -> None:
+        self.search_state.pop(user_id, None)
+        keyword = text.strip()
+        if not keyword or len(keyword) > 100:
+            self._say(chat_id, self.db.message("error"), search_intro_keyboard())
+            return
+        feature = self.db.feature("search")
+        if feature and feature["status"] == "DISABLED":
+            self._say(chat_id, self.db.message("maintenance"), user_reply_keyboard())
+            return
+        user = self.db.get_user(user_id)
+        if int((user or {}).get("coins", 0) or 0) <= 0:
+            self._send_state_sticker(chat_id, "not_enough")
+            self._say(chat_id, self.db.message("search_not_enough"), search_intro_keyboard())
+            return
+
+        self._delete_last(chat_id)
+        self._send_state_sticker(chat_id, "search")
+        try:
+            outcome = self.search_engine.search(keyword)
+        except Exception as exc:  # noqa: BLE001 - one search must not kill polling
+            self.logger.error("Search failed; type=%s", type(exc).__name__)
+            self._say(chat_id, self.db.message("search_error"), search_intro_keyboard())
+            return
+        if not isinstance(outcome, SearchOutcome):
+            outcome = SearchOutcome()
+        if outcome.sessions_ok <= 0:
+            self._say(chat_id, self.db.message("search_error"), search_intro_keyboard())
+            return
+        if not self.db.spend_coins(user_id, 1):
+            self._send_state_sticker(chat_id, "not_enough")
+            self._say(chat_id, self.db.message("search_not_enough"), search_intro_keyboard())
+            return
+        if not outcome.hits:
+            self._send_state_sticker(chat_id, "surprise")
+            self._say(
+                chat_id,
+                self.db.message("search_no_results").replace("{keyword}", safe_keyword(keyword)),
+                search_intro_keyboard(),
+            )
+            return
+        session_id = uuid.uuid4().hex[:8]
+        self.search_sessions[session_id] = {
+            "keyword": keyword,
+            "hits": list(outcome.hits),
+            "owner": user_id,
+        }
+        if len(self.search_sessions) > 60:
+            oldest = next(iter(self.search_sessions))
+            self.search_sessions.pop(oldest, None)
+        self._render_search_page(chat_id, session_id, 1, "all")
+
+    def _render_search_page(self, chat_id: int | str, session_id: str,
+                            page: int, filter_key: str) -> None:
+        session = self.search_sessions.get(session_id)
+        if session is None:
+            self._say(chat_id, self.db.message("search_error"), search_intro_keyboard())
+            return
+        if filter_key not in SEARCH_FILTERS:
+            filter_key = "all"
+        filtered = filter_hits(session["hits"], filter_key)
+        page_hits, current, pages = paginate(filtered, page, self.settings.search_page_size)
+        text = render_search_page(
+            session["keyword"], page_hits,
+            page=current, pages=pages, filter_key=filter_key, total=len(filtered),
+        )
+        keyboard = search_results_keyboard(session_id, current, pages, filter_key)
+        self._say(chat_id, text, keyboard)
+
+    def _handle_search_callback(self, chat_id: int | str, user_id: int, data: str) -> None:
+        parts = data.split(":")
+        if len(parts) < 4:
+            self._say(chat_id, self.db.message("error"), user_reply_keyboard())
+            return
+        _, session_id, page_value, filter_key = parts[0], parts[1], parts[2], parts[3]
+        session = self.search_sessions.get(session_id)
+        if session is None:
+            self._say(chat_id, self.db.message("search_error"), search_intro_keyboard())
+            return
+        if int(session.get("owner") or 0) != int(user_id):
+            self._say(chat_id, "این جست‌وجو متعلق به شما نیست.", user_reply_keyboard())
+            return
+        try:
+            page = int(page_value)
+        except (TypeError, ValueError):
+            page = 1
+        if filter_key not in SEARCH_FILTERS:
+            filter_key = "all"
+        self._render_search_page(chat_id, session_id, page, filter_key)
+
+    def _send_state_sticker(self, chat_id: int | str, key: str) -> None:
+        media_key = {"not_enough": "no_result"}.get(key, key)
+        file_id = self.db.media("sticker", media_key)
+        if not file_id:
+            return
+        try:
+            self.api.send_sticker(chat_id, file_id)
+        except BotAPIError as exc:
+            self.logger.error("Search state sticker failed; key=%s status=%s", key, exc.status)
+
+    # ------------------------------------------------------------------ #
     # Callbacks
     # ------------------------------------------------------------------ #
 
@@ -189,15 +331,20 @@ class BotHandlers:
                            str(from_user.get("first_name") or ""))
 
         if self._is_admin(user_id) and data.startswith("a:"):
+            self.search_state.pop(user_id, None)
             self.admin.handle_callback(chat_id, user_id, data)
             return
         if not self._is_admin(user_id) and (self.db.get_user(user_id) or {}).get("blocked"):
             self._say(chat_id, "🚫 دسترسی شما به بات مسدود شده است.")
             return
 
-        self._dispatch_user_action(chat_id, data)
+        if data.startswith("sr:"):
+            self._handle_search_callback(chat_id, user_id, data)
+            return
+        self.search_state.pop(user_id, None)
+        self._dispatch_user_action(chat_id, user_id, data)
 
-    def _dispatch_user_action(self, chat_id: int | str, action: str) -> None:
+    def _dispatch_user_action(self, chat_id: int | str, user_id: int, action: str) -> None:
         if action == "u:start":
             self._say(chat_id, self.db.message("welcome"), user_reply_keyboard())
         elif action == "u:features":
@@ -209,7 +356,11 @@ class BotHandlers:
         elif action == "u:support":
             self._send_support(chat_id)
         elif action.startswith("feat:"):
-            self._send_feature(chat_id, action.split(":", 1)[1])
+            key = action.split(":", 1)[1]
+            if key == "search":
+                self._start_search(chat_id, user_id)
+            else:
+                self._send_feature(chat_id, key)
         else:
             self._say(chat_id, self.db.message("error"), user_reply_keyboard())
 

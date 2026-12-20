@@ -42,13 +42,13 @@
 
 `@persianstalker_bot` · بله · **نسخهٔ اول محصول**
 
-✅ استیکر خوش‌آمد و ارسال استیکر با `file_id` تست شده است · 🛠 پنل مدیریت پیام/رسانه/کاربران اضافه شد · 🎞️ گیف‌ها موقتاً غیرفعال‌اند.
+✅ جست‌وجوی سراسری فعال شد · ✅ استیکر خوش‌آمد و ارسال استیکر با `file_id` تست شده است · 🛠 پنل مدیریت پیام/رسانه/کاربران · 🎞️ گیف‌ها موقتاً غیرفعال‌اند.
 
 </div>
 
 | 🕵️ هویت | ⚡ تجربه | 🔍 مأموریت |
 |:---:|:---:|:---:|
-| نام و برند اختصاصی **Persian Stalker** با تصویر پروفایل و خوش‌آمد اختصاصی | شروع با استیکر خوش‌آمد، منوی کاربر و پنل مدیریت پیام/رسانه/کاربران | جست‌وجوی ردپای دیجیتال، جمع‌آوری پیام‌های عمومی و نمایش یکپارچهٔ نتایج |
+| نام و برند اختصاصی **Persian Stalker** با تصویر پروفایل و خوش‌آمد اختصاصی | شروع با استیکر خوش‌آمد، منوی کاربر، پنل مدیریت و جست‌وجوی سراسری | جست‌وجوی ردپای دیجیتال، جمع‌آوری پیام‌های عمومی و نمایش یکپارچهٔ نتایج |
 
 <details>
 <summary><b>👋 متن خوش‌آمد بات را ببین</b></summary>
@@ -372,6 +372,6 @@ This repository is **phased and review-gated**: reviewed code and offline tests 
 
 **Phase 2 — Common Groups** builds the mutual-group dataset with a resumable batch checkpoint. **Phase 3 — Collection** extracts each user's messages with search/history fallback and watch mode. **Phase 4 — Dispatcher** plans capacity-aware group distribution across sessions. **Phase 5 — Join Manager** executes that plan in parallel across sessions with per-group checkpoints, progress JSON and resumable runs.
 
-**Phase 6 — Persian Stalker** is the product front-end on Bale ([`@persianstalker_bot`](https://ble.ir/persianstalker_bot)): the first release ships a Wellcome sticker start, reply-keyboard user menu, five-section admin panel, and local SQLite content/user management, with providers ready to run Phase 02 and Phase 03 for a user's ID.
+**Phase 6 — Persian Stalker** is the product front-end on Bale ([`@persianstalker_bot`](https://ble.ir/persianstalker_bot)): the first release ships a Wellcome sticker start, reply-keyboard user menu, five-section admin panel, **global multi-session message search** (deduplicated, typed, paginated, linked), and local SQLite content/user management, with providers ready to run Phase 02 and Phase 03 for a user's ID.
 
 > This project is for education, research on public data, and testing on accounts/groups you own or are authorised to use. Unauthorised surveillance, mass joining, spam, and bypassing platform limits are out of scope.

@@ -10,6 +10,7 @@ from .content import (
     MESSAGE_LABELS,
     STICKER_DEFS,
 )
+from .search import SEARCH_FILTERS
 
 
 def _rows(buttons: list[dict[str, str]], columns: int = 1) -> list[list[dict[str, str]]]:
@@ -54,6 +55,37 @@ def support_keyboard() -> dict[str, Any]:
     return {"inline_keyboard": _rows([
         _button("🔙 بازگشت به منوی اصلی", "u:features"),
     ])}
+
+
+def search_intro_keyboard() -> dict[str, Any]:
+    return {"inline_keyboard": [[
+        _button("🔙 بازگشت به منوی اصلی", "u:features"),
+    ]]}
+
+
+def search_results_keyboard(
+    session_id: str,
+    page: int,
+    pages: int,
+    active_filter: str = "all",
+) -> dict[str, Any]:
+    """Filter buttons for all nine result types plus first/prev/next/last."""
+    filters: list[dict[str, str]] = []
+    for key, (emoji, label) in SEARCH_FILTERS.items():
+        prefix = "✅ " if key == active_filter else ""
+        filters.append(_button(
+            f"{prefix}{emoji} {label}",
+            f"sr:{session_id}:1:{key}",
+        ))
+    rows = _rows(filters, 5)
+    rows.append([
+        _button("⏪", f"sr:{session_id}:1:{active_filter}"),
+        _button("◀️", f"sr:{session_id}:{max(1, page - 1)}:{active_filter}"),
+        _button("▶️", f"sr:{session_id}:{min(pages, page + 1)}:{active_filter}"),
+        _button("⏩", f"sr:{session_id}:{pages}:{active_filter}"),
+    ])
+    rows.append([_button("🔙 بازگشت به منوی اصلی", "u:features")])
+    return {"inline_keyboard": rows}
 
 
 def flow_cancel_keyboard(target: str = "home") -> dict[str, Any]:

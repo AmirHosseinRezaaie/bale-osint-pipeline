@@ -488,6 +488,7 @@ class AdminPanel:
             f"- نام کاربری: @{user.get('username') or '-'}\n"
             f"- تاریخ عضویت: {user.get('joined_at')}\n"
             f"- تعداد درخواست‌ها: {user.get('requests', 0)}\n"
+            f"- سکه: {user.get('coins', 0)}\n"
             f"- وضعیت: {'مسدود' if user.get('blocked') else 'فعال'}"
         )
 

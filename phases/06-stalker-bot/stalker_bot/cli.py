@@ -66,7 +66,7 @@ def main(argv: list[str] | None = None) -> int:
             if asset is None or asset.sticker is None:
                 print(f"Unknown sticker asset: {wanted}. Use --list-assets.", file=sys.stderr)
                 return 1
-            storage = Storage(settings.database_path)
+            storage = Storage(settings.database_path, initial_coins=settings.initial_coins)
             db_key = {"not_enough": "no_result"}.get(asset.key, asset.key)
             file_id = storage.media("sticker", db_key)
             storage.close()
@@ -78,7 +78,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Sent saved sticker {asset.label} to {chat_id}.")
             return 0
 
-        storage = Storage(settings.database_path)
+        storage = Storage(settings.database_path, initial_coins=settings.initial_coins)
         vault = StickerVault(settings.state_dir / "sticker_ids.json")
         storage.seed_sticker_ids(
             {key: value for key, value in

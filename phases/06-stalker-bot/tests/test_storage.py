@@ -5,7 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from stalker_bot.content import MESSAGE_DEFAULTS
+from stalker_bot.content import MESSAGE_DEFAULTS, OLD_SEARCH_TEXT
 from stalker_bot.storage import Storage
 
 
@@ -29,7 +29,10 @@ class StorageTests(unittest.TestCase):
     def test_features_are_seeded(self):
         keys = [feature["key"] for feature in self.db.features()]
         self.assertEqual(keys, ["search", "archive", "reports", "ai", "settings"])
-        self.assertTrue(all(item["status"] == "DEVELOPMENT" for item in self.db.features()))
+        self.assertEqual(self.db.feature("search")["status"], "ACTIVE")
+        self.assertTrue(
+            all(item["status"] == "DEVELOPMENT" for item in self.db.features() if item["key"] != "search")
+        )
         self.db.set_feature_status("search", "ACTIVE", admin_id=1)
         self.assertEqual(self.db.feature("search")["status"], "ACTIVE")
 
@@ -41,6 +44,11 @@ class StorageTests(unittest.TestCase):
 
     def test_users_and_stats(self):
         self.db.touch_user(100, "sample", "Sample")
+        self.assertEqual(self.db.get_user(100)["coins"], 10)
+        self.assertTrue(self.db.spend_coins(100, 1))
+        self.assertEqual(self.db.get_user(100)["coins"], 9)
+        self.assertTrue(self.db.spend_coins(100, 9))
+        self.assertFalse(self.db.spend_coins(100, 1))
         self.db.touch_user(200, "other", "Other")
         self.assertEqual(self.db.count_users(), 2)
         self.db.set_blocked(200, True)
@@ -55,6 +63,20 @@ class StorageTests(unittest.TestCase):
         history = self.db.broadcast_history()
         self.assertEqual(history[0]["status"], "DONE")
         self.assertEqual(history[0]["sent"], 2)
+
+    def test_old_search_message_and_feature_are_migrated(self):
+        self.db.conn.execute(
+            "UPDATE bot_messages SET text = ? WHERE key = 'search'", (OLD_SEARCH_TEXT,)
+        )
+        self.db.conn.execute(
+            "UPDATE bot_features SET status = 'DEVELOPMENT' WHERE key = 'search'"
+        )
+        self.db.conn.execute("DELETE FROM bot_meta WHERE key = 'search_feature_activated_v1'")
+        self.db.conn.commit()
+        self.db.close()
+        self.db = Storage(self.path)
+        self.assertEqual(self.db.message("search"), MESSAGE_DEFAULTS["search"])
+        self.assertEqual(self.db.feature("search")["status"], "ACTIVE")
 
 
 if __name__ == "__main__":

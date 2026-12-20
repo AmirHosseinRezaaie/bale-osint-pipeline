@@ -10,6 +10,7 @@ from .content import (
     FEATURE_DEFS,
     GIF_DEFS,
     MESSAGE_DEFAULTS,
+    OLD_SEARCH_TEXT,
     STICKER_DEFS,
 )
 
@@ -54,7 +55,12 @@ CREATE TABLE IF NOT EXISTS bot_users (
     joined_at TEXT NOT NULL,
     last_seen TEXT NOT NULL,
     blocked INTEGER NOT NULL DEFAULT 0,
-    requests INTEGER NOT NULL DEFAULT 0
+    requests INTEGER NOT NULL DEFAULT 0,
+    coins INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS bot_meta (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS broadcasts (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -90,17 +96,41 @@ def _now() -> str:
 
 
 class Storage:
-    def __init__(self, path: Path):
+    def __init__(self, path: Path, initial_coins: int = 10):
         self.path = path.expanduser().resolve()
+        self.initial_coins = max(0, int(initial_coins))
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.conn = sqlite3.connect(self.path)
         self.conn.row_factory = sqlite3.Row
         self.conn.executescript(SCHEMA)
         self.conn.commit()
+        self._migrate()
         self._seed()
 
     def close(self) -> None:
         self.conn.close()
+
+    def _columns(self, table: str) -> set[str]:
+        return {row["name"] for row in self.conn.execute(f"PRAGMA table_info({table})")}
+
+    def _migrate(self) -> None:
+        if "coins" not in self._columns("bot_users"):
+            self.conn.execute(
+                f"ALTER TABLE bot_users ADD COLUMN coins INTEGER NOT NULL DEFAULT {self.initial_coins}"
+            )
+            self.conn.commit()
+
+    def _meta(self, key: str) -> str | None:
+        row = self.conn.execute("SELECT value FROM bot_meta WHERE key = ?", (key,)).fetchone()
+        return str(row["value"]) if row else None
+
+    def _set_meta(self, key: str, value: str) -> None:
+        self.conn.execute(
+            "INSERT INTO bot_meta(key, value) VALUES (?, ?) "
+            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            (key, value),
+        )
+        self.conn.commit()
 
     def _seed(self) -> None:
         now = _now()
@@ -113,8 +143,29 @@ class Storage:
             self.conn.execute(
                 "INSERT OR IGNORE INTO bot_features(key, status, message_key, updated_at) "
                 "VALUES (?, ?, ?, ?)",
-                (key, "DEVELOPMENT", spec["message_key"], now),
+                (key, "ACTIVE" if key == "search" else "DEVELOPMENT", spec["message_key"], now),
             )
+        # One-time migration for databases created before global search existed.
+        if self._meta("search_feature_activated_v1") is None:
+            self.conn.execute(
+                "UPDATE bot_features SET status = 'ACTIVE', updated_at = ? "
+                "WHERE key = 'search' AND status = 'DEVELOPMENT'",
+                (now,),
+            )
+            self._set_meta("search_feature_activated_v1", "1")
+        # Replace only the untouched "coming soon" search text from older releases.
+        row = self.conn.execute("SELECT text FROM bot_messages WHERE key = 'search'").fetchone()
+        if row is not None and str(row["text"]) == OLD_SEARCH_TEXT:
+            self.conn.execute(
+                "INSERT INTO bot_message_versions(key, text, admin_id, created_at) "
+                "VALUES ('search', ?, NULL, ?)",
+                (OLD_SEARCH_TEXT, now),
+            )
+            self.conn.execute(
+                "UPDATE bot_messages SET text = ?, updated_at = ? WHERE key = 'search'",
+                (MESSAGE_DEFAULTS["search"], now),
+            )
+            self.conn.commit()
         for key in STICKER_DEFS:
             self.conn.execute(
                 "INSERT OR IGNORE INTO bot_media(kind, key, file_id, updated_at) VALUES ('sticker', ?, NULL, ?)",
@@ -234,14 +285,32 @@ class Storage:
     def touch_user(self, user_id: int, username: str = "", first_name: str = "") -> None:
         now = _now()
         self.conn.execute(
-            "INSERT INTO bot_users(user_id, username, first_name, joined_at, last_seen, requests) "
-            "VALUES (?, ?, ?, ?, ?, 1) "
+            "INSERT INTO bot_users(user_id, username, first_name, joined_at, last_seen, requests, coins) "
+            "VALUES (?, ?, ?, ?, ?, 1, ?) "
             "ON CONFLICT(user_id) DO UPDATE SET username = excluded.username, "
             "first_name = excluded.first_name, last_seen = excluded.last_seen, "
             "requests = bot_users.requests + 1",
-            (user_id, username or "", first_name or "", now, now),
+            (user_id, username or "", first_name or "", now, now, self.initial_coins),
         )
         self.conn.commit()
+
+    def spend_coins(self, user_id: int, amount: int = 1) -> bool:
+        amount = max(0, int(amount))
+        cursor = self.conn.execute(
+            "UPDATE bot_users SET coins = coins - ? WHERE user_id = ? AND coins >= ?",
+            (amount, user_id, amount),
+        )
+        self.conn.commit()
+        return cursor.rowcount > 0
+
+    def add_coins(self, user_id: int, amount: int) -> int:
+        self.conn.execute(
+            "UPDATE bot_users SET coins = coins + ? WHERE user_id = ?",
+            (int(amount), user_id),
+        )
+        self.conn.commit()
+        row = self.conn.execute("SELECT coins FROM bot_users WHERE user_id = ?", (user_id,)).fetchone()
+        return int(row["coins"]) if row else 0
 
     def get_user(self, user_id: int) -> dict[str, Any] | None:
         row = self.conn.execute("SELECT * FROM bot_users WHERE user_id = ?", (user_id,)).fetchone()
