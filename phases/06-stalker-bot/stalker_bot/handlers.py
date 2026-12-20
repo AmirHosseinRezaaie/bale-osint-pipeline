@@ -16,6 +16,7 @@ from .keyboards import (
     feature_keyboard,
     search_intro_keyboard,
     search_results_keyboard,
+    stalk_back_keyboard,
     stalk_download_keyboard,
     stalk_mode_keyboard,
     stalk_pager_keyboard,
@@ -165,15 +166,26 @@ class BotHandlers:
         command = text.split()[0].split("@")[0].casefold() if text else ""
         if command == "/start" or text.casefold() in {"شروع مجدد", "start"}:
             self.stalk_state.pop(user_id, None)
+            self.admin.flows.pop(user_id, None)
             self.admin.send_home(chat_id)
+            return
+        if text in ADMIN_REPLY_ACTIONS:
+            self.stalk_state.pop(user_id, None)
+            self.admin.flows.pop(user_id, None)
+            action = ADMIN_REPLY_ACTIONS[text]
+            if action.startswith("st:"):
+                if str((message.get("chat") or {}).get("type") or "private") != "private":
+                    self._say(chat_id, "گزارش استاک فقط در گفت‌وگوی خصوصی بات قابل مشاهده است.",
+                              user_reply_keyboard())
+                    return
+                self._handle_stalk_callback(chat_id, user_id, action)
+            else:
+                self.admin.handle_callback(chat_id, user_id, action)
             return
         if user_id in self.stalk_state:
             self._handle_stalk_input(chat_id, user_id, text, message)
             return
         if text and self.admin.handle_text(chat_id, user_id, text):
-            return
-        if text in ADMIN_REPLY_ACTIONS:
-            self.admin.handle_callback(chat_id, user_id, ADMIN_REPLY_ACTIONS[text])
             return
         self.admin.send_home(chat_id)
 
@@ -360,7 +372,7 @@ class BotHandlers:
             prompt = "یوزر آیدی عددی حساب مجاز را ارسال کن:"
         else:
             prompt = "یوزرنیم حساب مجاز را با یا بدون @ ارسال کن:"
-        self._say(chat_id, prompt, search_intro_keyboard())
+        self._say(chat_id, prompt, stalk_back_keyboard())
 
     def _handle_stalk_input(self, chat_id: int | str, user_id: int, text: str,
                             message: dict[str, Any]) -> None:
@@ -378,10 +390,10 @@ class BotHandlers:
             elif forwarded_username:
                 raw = str(forwarded_username)
             else:
-                self._say(chat_id, "این پیام اطلاعات فرستندهٔ اصلی را ندارد. یک پیام فورواردشدهٔ قابل‌شناسایی بفرست.", search_intro_keyboard())
+                self._say(chat_id, "این پیام اطلاعات فرستندهٔ اصلی را ندارد. یک پیام فورواردشدهٔ قابل‌شناسایی بفرست.", stalk_back_keyboard())
                 return
         if mode == "uid" and not raw.strip().lstrip("@").isdecimal():
-            self._say(chat_id, "برای این روش فقط شناسهٔ عددی معتبر است. دوباره ارسال کن.", search_intro_keyboard())
+            self._say(chat_id, "برای این روش فقط شناسهٔ عددی معتبر است. دوباره ارسال کن.", stalk_back_keyboard())
             return
         self.stalk_state.pop(user_id, None)
         try:
@@ -396,7 +408,7 @@ class BotHandlers:
         self._send_state_sticker(chat_id, "success")
         self._say(chat_id, render_surface(report), {
             "inline_keyboard": [[{"text": "مشاهده استاک عمیق", "callback_data": f"st:deep:{report_id}"}],
-                                [{"text": "بازگشت", "callback_data": "u:features"}]],
+                                [{"text": "بازگشت", "callback_data": "st:back"}]],
         })
 
     def _get_stalk_report(self, chat_id: int | str, user_id: int, report_id: str) -> StalkReport | None:
@@ -412,9 +424,19 @@ class BotHandlers:
             self._say(chat_id, "دسترسی به گزارش استاک برای حساب شما فعال نشده است.", user_reply_keyboard())
             return
         parts = data.split(":")
+        if len(parts) < 2:
+            return
+        action = parts[1]
+        if action == "back":
+            self.stalk_state.pop(user_id, None)
+            if self._is_admin(user_id):
+                self.admin.send_home(chat_id)
+            else:
+                self._send_features(chat_id)
+            return
         if len(parts) < 3:
             return
-        action, report_id = parts[1], parts[2]
+        report_id = parts[2]
         if action == "menu":
             self._start_stalk(chat_id, user_id)
             return

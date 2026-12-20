@@ -94,8 +94,12 @@ def stalk_mode_keyboard() -> dict[str, Any]:
         _button("2- استاک با فوروارد", "st:mode:forward"),
         _button("3- استاک تستی", "st:mode:test"),
         _button("4- استاک با یوزر آیدی", "st:mode:uid"),
-        _button("5- برگشت", "u:features"),
+        _button("5- برگشت", "st:back"),
     ])}
+
+
+def stalk_back_keyboard() -> dict[str, Any]:
+    return {"inline_keyboard": [[_button("🔙 بازگشت", "st:back")]]}
 
 
 def stalk_panel_keyboard(report_id: str) -> dict[str, Any]:
@@ -110,7 +114,7 @@ def stalk_panel_keyboard(report_id: str) -> dict[str, Any]:
         _button("8- گروه‌های مشترک", f"st:common:{report_id}:1"),
         _button("9- اشتراک‌گذاری", f"st:share:{report_id}"),
         _button("10- دانلود کامل", f"st:download:{report_id}"),
-        _button("11- برگشت به منوی اصلی", "u:features"),
+        _button("11- برگشت به منوی اصلی", "st:back"),
     ], 2)}
 
 
@@ -124,7 +128,7 @@ def stalk_pager_keyboard(report_id: str, action: str, page: int, pages: int,
          _button("▶", f"st:{action}:{report_id}:{min(pages, page+1)}{suffix}"),
          _button("⏭", f"st:{action}:{report_id}:{pages}{suffix}")],
         [_button("🔙 برگشت به پنل استاک", f"st:panel:{report_id}"),
-         _button("🏠 منوی اصلی", "u:features")],
+         _button("🏠 منوی اصلی", "st:back")],
     ]}
 
 
@@ -134,7 +138,7 @@ def stalk_types_keyboard(report_id: str, counts: dict[str, int]) -> dict[str, An
               ("video", "ویدیو"), ("video_message", "ویدیو مسیج"), ("all", "همه پیام‌ها"))
     buttons = [_button(f"{label} ({counts.get(key, 0):,})", f"st:messages:{report_id}:1:{key}") for key, label in labels]
     buttons.extend([_button("🔙 برگشت به پنل استاک", f"st:panel:{report_id}"),
-                    _button("🏠 منوی اصلی", "u:features")])
+                    _button("🏠 منوی اصلی", "st:back")])
     return {"inline_keyboard": _rows(buttons, 2)}
 
 
@@ -175,6 +179,7 @@ def admin_reply_keyboard() -> dict[str, Any]:
             [{"text": "💬 مدیریت پیام‌ها"}, {"text": "🎞️ مدیریت گیف و استیکر"}],
             [{"text": "📢 اطلاع‌رسانی همگانی"}, {"text": "🚀 مدیریت قابلیت‌ها"}],
             [{"text": "👥 مدیریت کاربران"}, {"text": "🏠 پنل اصلی"}],
+            [{"text": "🕵️‍♂️ گزارش استاک مجاز"}],
         ],
         "resize_keyboard": True,
     }
@@ -198,6 +203,7 @@ ADMIN_REPLY_ACTIONS = {
     "🚀 مدیریت قابلیت‌ها": "a:features",
     "👥 مدیریت کاربران": "a:users",
     "🏠 پنل اصلی": "a:home",
+    "🕵️‍♂️ گزارش استاک مجاز": "st:menu:home",
 }
 
 

@@ -145,6 +145,18 @@ class HandlerTests(unittest.TestCase):
         self.handlers.handle_update(self._callback("st:menu:home", user_id=42))
         self.assertIn("یکی از گزینه‌های زیر", self.api.messages[-1]["text"])
 
+    def test_admin_reply_keyboard_opens_stalk_menu(self):
+        self.handlers.handle_update(self._message("🕵️‍♂️ گزارش استاک مجاز", user_id=42))
+        self.assertIn("یکی از گزینه‌های زیر", self.api.messages[-1]["text"])
+
+    def test_stalk_back_returns_admin_to_admin_home(self):
+        self.handlers.handle_update(self._callback("st:back", user_id=42))
+        self.assertIn("پنل مدیریت", self.api.messages[-1]["text"])
+
+    def test_stalk_back_returns_user_to_features_menu(self):
+        self.handlers.handle_update(self._callback("st:back", user_id=100))
+        self.assertIn("آشنایی با قابلیت", self.api.messages[-1]["text"])
+
     def test_features_button_shows_user_main_menu(self):
         self.handlers.handle_update(self._callback("u:features"))
         texts = [

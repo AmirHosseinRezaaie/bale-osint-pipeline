@@ -8,7 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from stalker_bot.stalk import (
     StalkDataError, StalkReportService, export_report, normalize_identifier,
-    normalize_kind, render_deep, render_groups, render_messages, render_types,
+    format_utc, normalize_kind, render_deep, render_groups, render_messages, render_types,
 )
 
 
@@ -57,6 +57,11 @@ class StalkReportTests(unittest.TestCase):
         with self.assertRaises(StalkDataError):
             self.service.load("@unknown_user")
 
+    def test_malformed_consent_rows_do_not_disable_other_targets(self):
+        self.consent.write_text("bad @@@ row\n@sample_user_01\n", encoding="utf-8")
+        report = self.service.load("sample_user_01")
+        self.assertEqual(report.message_count, 3)
+
     def test_loads_only_consented_local_exports(self):
         report = self.service.load("@sample_user_01")
         self.assertEqual(report.uid, "123456789")
@@ -81,6 +86,12 @@ class StalkReportTests(unittest.TestCase):
             path = export_report(report, fmt, self.root / f"report.{fmt}")
             self.assertTrue(path.is_file())
             self.assertGreater(path.stat().st_size, 0)
+        self.assertIn("https://ble.ir/public_room/2/200",
+                      (self.root / "report.csv").read_text(encoding="utf-8-sig"))
+
+    def test_millisecond_timestamps_are_rendered_as_utc(self):
+        self.assertEqual(format_utc(1700000000000), "2023-11-14 22:13 UTC")
+        self.assertEqual(format_utc(0), "زمان نامشخص")
 
     def test_csv_export_neutralizes_spreadsheet_formulas(self):
         report = self.service.load("sample_user_01")

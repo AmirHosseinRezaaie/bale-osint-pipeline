@@ -103,6 +103,22 @@ def _safe_plain(value: Any, limit: int = 240) -> str:
     return text[:limit]
 
 
+def format_utc(value: Any) -> str:
+    """Format a Phase 03 timestamp (milliseconds) as readable UTC."""
+    try:
+        timestamp = int(value or 0)
+    except (TypeError, ValueError):
+        return "زمان نامشخص"
+    if timestamp <= 0:
+        return "زمان نامشخص"
+    if timestamp > 10_000_000_000:
+        timestamp //= 1000
+    try:
+        return datetime.fromtimestamp(timestamp, tz=timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    except (OverflowError, OSError, ValueError):
+        return "زمان نامشخص"
+
+
 def _csv_safe(value: Any) -> Any:
     if isinstance(value, str) and value.startswith(("=", "+", "-", "@", "\t", "\r")):
         return "'" + value
@@ -123,13 +139,19 @@ class StalkReportService:
         if not self.consent_file.is_file():
             return False
         try:
-            entries = {
-                normalize_identifier(line.split("#", 1)[0].strip())
-                for line in self.consent_file.read_text(encoding="utf-8-sig").splitlines()
-                if line.split("#", 1)[0].strip()
-            }
-        except (OSError, UnicodeError, ValueError):
+            lines = self.consent_file.read_text(encoding="utf-8-sig").splitlines()
+        except (OSError, UnicodeError):
             return False
+        entries: set[str] = set()
+        for line in lines:
+            raw = line.split("#", 1)[0].strip()
+            if not raw:
+                continue
+            try:
+                entries.add(normalize_identifier(raw))
+            except ValueError:
+                # A malformed row must not invalidate every other consent row.
+                continue
         return identifier in entries
 
     def _phase2(self) -> list[dict[str, Any]]:
@@ -156,15 +178,17 @@ class StalkReportService:
                     raise StalkDataError("خروجی فاز ۳ قابل خواندن نیست.") from exc
                 if isinstance(payload, dict):
                     return payload
-        # Numeric IDs can be resolved by the uid in an existing Phase 03 export.
-        if identifier.isdecimal() and self.phase3_dir.is_dir():
+        # Resolve numeric ids or case-mismatched filenames by scanning targets.
+        if self.phase3_dir.is_dir():
             for path in self.phase3_dir.glob("*.json"):
                 try:
                     payload = json.loads(path.read_text(encoding="utf-8-sig"))
                 except (OSError, UnicodeError, json.JSONDecodeError):
                     continue
                 target = payload.get("target", {}) if isinstance(payload, dict) else {}
-                if str(target.get("uid") or "") == identifier:
+                target_username = str(target.get("username") or "").lstrip("@").casefold()
+                if (str(target.get("uid") or "") == identifier
+                        or (username and target_username == username.casefold())):
                     return payload
         raise StalkDataError("خروجی پیام‌های این شناسه در فاز ۳ پیدا نشد.")
 
@@ -254,8 +278,8 @@ def render_deep(report: StalkReport) -> str:
     timestamps = [int(item.get("date", 0) or 0) for item in report.messages if int(item.get("date", 0) or 0) > 0]
     activity = "—"
     if timestamps:
-        first = datetime.fromtimestamp(min(timestamps), tz=timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
-        last = datetime.fromtimestamp(max(timestamps), tz=timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+        first = format_utc(min(timestamps))
+        last = format_utc(max(timestamps))
         activity = f"{first} تا {last}"
     return (
         f"اکانت: {identity}\n\n"
@@ -294,7 +318,7 @@ def render_groups(report: StalkReport, page: int, page_size: int, *, common: boo
         member = group.get("is_member")
         member_status = "عضو" if member is True else ("غیرعضو" if member is False else "نامشخص")
         activity = int(group.get("last_activity", 0) or 0)
-        last_seen = datetime.fromtimestamp(activity, tz=timezone.utc).strftime("%Y-%m-%d %H:%M UTC") if activity else "نامشخص"
+        last_seen = format_utc(activity) if activity else "نامشخص"
         lines.extend([f"{index} - {('@' + nick) if nick else name}", f"آخرین فعالیت ثبت‌شده: {last_seen}", f"وضعیت کاربر: {member_status}", f"وضعیت گروه: {status}", f"تعداد پیام‌ها: {count:,}", "------------------------------"])
     return "\n".join(lines), pages
 
@@ -307,7 +331,7 @@ def render_messages(report: StalkReport, page: int, page_size: int, kind: str = 
     lines = ["نتیجه استاک:", f"اکانت: {_safe_plain(report.uid or report.identifier)} (@{_safe_plain(report.username)})", f"تعداد پیام‌ها: {len(items):,}", f"صفحه: {page} از {pages}", "------------------------------"]
     for index, item in enumerate(chunk, (page - 1) * page_size + 1):
         group_name = _safe_plain(item.get("group_title") or item.get("group_username") or "گروه")
-        date = datetime.fromtimestamp(int(item.get("date", 0) or 0), tz=timezone.utc).strftime("%Y-%m-%d %H:%M UTC") if item.get("date") else "زمان نامشخص"
+        date = format_utc(item.get("date")) if item.get("date") else "زمان نامشخص"
         kind = normalize_kind(item.get("kind"), item.get("media"), item.get("raw_variant"))
         body = _safe_plain(item.get("text") or "")
         if not body:
@@ -337,14 +361,28 @@ def export_report(report: StalkReport, fmt: str, path: Path) -> Path:
         path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
     elif fmt == "csv":
         with path.open("w", encoding="utf-8-sig", newline="") as handle:
-            writer = csv.DictWriter(handle, fieldnames=["rid", "date", "kind", "text", "group_id", "group_title"])
+            writer = csv.DictWriter(handle, fieldnames=[
+                "rid", "date", "kind", "text", "group_id", "group_title",
+                "group_username", "link",
+            ])
             writer.writeheader()
             writer.writerows({key: _csv_safe(item.get(key, "")) for key in writer.fieldnames} for item in records)
     elif fmt == "html":
-        rows = "".join(f"<tr><td>{html.escape(str(item.get('date') or ''))}</td><td>{html.escape(str(item.get('kind') or ''))}</td><td>{html.escape(str(item.get('group_title') or ''))}</td><td>{html.escape(str(item.get('text') or ''))}</td></tr>" for item in records)
-        path.write_text("<!doctype html><meta charset='utf-8'><title>Stalk report</title><table><thead><tr><th>Date</th><th>Type</th><th>Group</th><th>Message</th></tr></thead><tbody>" + rows + "</tbody></table>", encoding="utf-8")
+        rows = "".join(
+            f"<tr><td>{html.escape(str(item.get('date') or ''))}</td>"
+            f"<td>{html.escape(str(item.get('kind') or ''))}</td>"
+            f"<td>{html.escape(str(item.get('group_title') or ''))}</td>"
+            f"<td>{html.escape(str(item.get('text') or ''))}</td>"
+            f"<td>{html.escape(str(item.get('link') or ''))}</td></tr>"
+            for item in records
+        )
+        path.write_text("<!doctype html><meta charset='utf-8'><title>Stalk report</title><table><thead><tr><th>Date</th><th>Type</th><th>Group</th><th>Message</th><th>Link</th></tr></thead><tbody>" + rows + "</tbody></table>", encoding="utf-8")
     else:
-        path.write_text("\n\n".join(f"[{item.get('date', '')}] {item.get('group_title', '')} | {item.get('kind', '')}\n{item.get('text') or '[media]'}" for item in records), encoding="utf-8")
+        path.write_text("\n\n".join(
+            f"[{item.get('date', '')}] {item.get('group_title', '')} | {item.get('kind', '')}\n"
+            f"{item.get('text') or '[media]'}\n{item.get('link') or ''}"
+            for item in records
+        ), encoding="utf-8")
     try:
         path.chmod(0o600)
     except OSError:
