@@ -130,6 +130,15 @@ class BaleBotAPI:
         data: dict[str, Any] = {"chat_id": chat_id, "animation": file_id}
         return self._post("sendAnimation", data=data)
 
+    def send_document(self, chat_id: int | str, path: Path, *, caption: str | None = None) -> Any:
+        """Upload a generated local report file to the requesting chat."""
+        data: dict[str, Any] = {"chat_id": chat_id}
+        if caption:
+            data["caption"] = caption
+        with path.open("rb") as handle:
+            return self._post("sendDocument", data=data,
+                              files={"document": (path.name, handle, "application/octet-stream")})
+
     def delete_message(self, chat_id: int | str, message_id: int) -> None:
         """Best-effort removal of an old menu message (the API may refuse old ids)."""
         try:

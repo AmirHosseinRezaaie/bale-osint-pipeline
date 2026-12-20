@@ -88,6 +88,66 @@ def search_results_keyboard(
     return {"inline_keyboard": rows}
 
 
+def stalk_mode_keyboard() -> dict[str, Any]:
+    return {"inline_keyboard": _rows([
+        _button("1- استاک با یوزرنیم", "st:mode:username"),
+        _button("2- استاک با فوروارد", "st:mode:forward"),
+        _button("3- استاک تستی", "st:mode:test"),
+        _button("4- استاک با یوزر آیدی", "st:mode:uid"),
+        _button("5- برگشت", "u:features"),
+    ])}
+
+
+def stalk_panel_keyboard(report_id: str) -> dict[str, Any]:
+    return {"inline_keyboard": _rows([
+        _button("1- نوع پیام‌ها", f"st:types:{report_id}"),
+        _button("2- گروه‌ها", f"st:groups:{report_id}:1"),
+        _button("3- پیام‌ها", f"st:messages:{report_id}:1:all"),
+        _button("4- کانال‌ها", f"st:soon:{report_id}"),
+        _button("5- استاک ری‌اکشن‌ها", f"st:soon:{report_id}"),
+        _button("6- گروه‌های موردعلاقه", f"st:favorites:{report_id}:1"),
+        _button("7- استاک دوستان", f"st:soon:{report_id}"),
+        _button("8- گروه‌های مشترک", f"st:common:{report_id}:1"),
+        _button("9- اشتراک‌گذاری", f"st:share:{report_id}"),
+        _button("10- دانلود کامل", f"st:download:{report_id}"),
+        _button("11- برگشت به منوی اصلی", "u:features"),
+    ], 2)}
+
+
+def stalk_pager_keyboard(report_id: str, action: str, page: int, pages: int,
+                         extra: str = "") -> dict[str, Any]:
+    suffix = f":{extra}" if extra else ""
+    return {"inline_keyboard": [
+        [_button("⏮", f"st:{action}:{report_id}:1{suffix}"),
+         _button("◀", f"st:{action}:{report_id}:{max(1, page-1)}{suffix}"),
+         _button(f"{page}/{pages}", f"st:noop:{report_id}"),
+         _button("▶", f"st:{action}:{report_id}:{min(pages, page+1)}{suffix}"),
+         _button("⏭", f"st:{action}:{report_id}:{pages}{suffix}")],
+        [_button("🔙 برگشت به پنل استاک", f"st:panel:{report_id}"),
+         _button("🏠 منوی اصلی", "u:features")],
+    ]}
+
+
+def stalk_types_keyboard(report_id: str, counts: dict[str, int]) -> dict[str, Any]:
+    labels = (("text", "متن"), ("sticker", "استیکر"), ("voice", "ویس"),
+              ("other", "سایر"), ("gif", "گیف"), ("photo", "عکس"),
+              ("video", "ویدیو"), ("video_message", "ویدیو مسیج"), ("all", "همه پیام‌ها"))
+    buttons = [_button(f"{label} ({counts.get(key, 0):,})", f"st:messages:{report_id}:1:{key}") for key, label in labels]
+    buttons.extend([_button("🔙 برگشت به پنل استاک", f"st:panel:{report_id}"),
+                    _button("🏠 منوی اصلی", "u:features")])
+    return {"inline_keyboard": _rows(buttons, 2)}
+
+
+def stalk_download_keyboard(report_id: str) -> dict[str, Any]:
+    return {"inline_keyboard": _rows([
+        _button("CSV", f"st:export:{report_id}:csv"),
+        _button("JSON", f"st:export:{report_id}:json"),
+        _button("HTML", f"st:export:{report_id}:html"),
+        _button("TXT", f"st:export:{report_id}:txt"),
+        _button("انصراف", f"st:panel:{report_id}"),
+    ], 2)}
+
+
 def flow_cancel_keyboard(target: str = "home") -> dict[str, Any]:
     return {"inline_keyboard": [[
         _button("🔙 بازگشت / انصراف", f"a:cancel:{target}"),
@@ -99,6 +159,7 @@ def user_reply_keyboard() -> dict[str, Any]:
     return {
         "keyboard": [
             [{"text": FEATURE_DEFS["search"]["label"]}, {"text": FEATURE_DEFS["archive"]["label"]}],
+            [{"text": FEATURE_DEFS["stalk"]["label"]}],
             [{"text": FEATURE_DEFS["reports"]["label"]}, {"text": FEATURE_DEFS["ai"]["label"]}],
             [{"text": FEATURE_DEFS["settings"]["label"]}, {"text": "💬 پشتیبانی"}],
             [{"text": "🏠 منوی اصلی"}],
@@ -121,6 +182,7 @@ def admin_reply_keyboard() -> dict[str, Any]:
 
 USER_REPLY_ACTIONS = {
     FEATURE_DEFS["search"]["label"]: "feat:search",
+    FEATURE_DEFS["stalk"]["label"]: "feat:stalk",
     FEATURE_DEFS["archive"]["label"]: "feat:archive",
     FEATURE_DEFS["reports"]["label"]: "feat:reports",
     FEATURE_DEFS["ai"]["label"]: "feat:ai",
@@ -146,6 +208,7 @@ ADMIN_REPLY_ACTIONS = {
 
 def admin_home_keyboard() -> dict[str, Any]:
     return {"inline_keyboard": _rows([
+        _button("🕵️‍♂️ گزارش استاک مجاز", "st:menu:home"),
         _button("💬 مدیریت پیام‌ها", "a:messages"),
         _button("🎞️ مدیریت گیف و استیکر", "a:media"),
         _button("📢 اطلاع‌رسانی همگانی", "a:broadcast"),

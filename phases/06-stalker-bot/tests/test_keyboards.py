@@ -27,7 +27,7 @@ def _callbacks(keyboard):
 class KeyboardTests(unittest.TestCase):
     def test_user_reply_keyboard_has_feature_buttons(self):
         texts = _keyboard_texts(user_reply_keyboard())
-        for label in ("🔍 جست‌وجوی جدید", "📂 آرشیو جست‌وجوها", "📊 گزارش‌ها",
+        for label in ("🔍 جست‌وجوی جدید", "📂 آرشیو جست‌وجوها", "🕵️‍♂️ استاک", "📊 گزارش‌ها",
                       "🧠 تحلیل هوشمند", "⚙️ تنظیمات", "💬 پشتیبانی", "🏠 منوی اصلی"):
             self.assertIn(label, texts)
         self.assertEqual(USER_REPLY_ACTIONS["💬 پشتیبانی"], "u:support")
@@ -40,6 +40,10 @@ class KeyboardTests(unittest.TestCase):
         self.assertIn("🚀 مدیریت قابلیت‌ها", texts)
         self.assertIn("👥 مدیریت کاربران", texts)
         self.assertEqual(ADMIN_REPLY_ACTIONS["💬 مدیریت پیام‌ها"], "a:messages")
+
+    def test_stalk_menu_is_available(self):
+        self.assertIn("🕵️‍♂️ استاک", _keyboard_texts(user_reply_keyboard()))
+        self.assertEqual(USER_REPLY_ACTIONS["🕵️‍♂️ استاک"], "feat:stalk")
 
     def test_admin_home_inline_still_has_sections(self):
         callbacks = _callbacks(admin_home_keyboard())

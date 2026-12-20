@@ -28,10 +28,11 @@ class StorageTests(unittest.TestCase):
 
     def test_features_are_seeded(self):
         keys = [feature["key"] for feature in self.db.features()]
-        self.assertEqual(keys, ["search", "archive", "reports", "ai", "settings"])
+        self.assertEqual(keys, ["search", "archive", "reports", "ai", "settings", "stalk"])
         self.assertEqual(self.db.feature("search")["status"], "ACTIVE")
+        self.assertEqual(self.db.feature("stalk")["status"], "ACTIVE")
         self.assertTrue(
-            all(item["status"] == "DEVELOPMENT" for item in self.db.features() if item["key"] != "search")
+            all(item["status"] == "DEVELOPMENT" for item in self.db.features() if item["key"] not in {"search", "stalk"})
         )
         self.db.set_feature_status("search", "ACTIVE", admin_id=1)
         self.assertEqual(self.db.feature("search")["status"], "ACTIVE")

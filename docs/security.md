@@ -85,6 +85,7 @@ git ls-files
 - فاز ۰۴ فقط `input/groups.sample.csv` و `input/sessions.sample.json` را allow می‌کند؛ نقشه، صف‌ها و مانیفست واقعی ignore می‌مانند.
 - فاز ۰۵ فقط `input/sessions.sample.json` را allow می‌کند؛ `sessions/*.token`، مانیفست واقعی و `output/` ignore می‌مانند.
 - فاز ۰۶ فقط کد، تست، README، `.env.example` و `assets/` را allow می‌کند؛ `_backup/`، `logs/`، `.env` و توکن بات ignore می‌مانند.
+- فاز ۰۶ گزارش استاک را فقط برای درخواست‌کنندگان `ADMIN_IDS`/`STALK_ALLOWED_USER_IDS` و اهداف ثبت‌شده در فایل خصوصی `STALK_CONSENT_FILE` می‌سازد؛ فایل رضایت و خروجی دانلود در `state/` نگهداری می‌شوند و نباید force-add شوند.
 - همیشه `git add <path>` استفاده کنید، نه `git add .`.
 
 ## واکنش به نشت

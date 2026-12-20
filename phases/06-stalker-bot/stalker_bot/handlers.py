@@ -16,6 +16,11 @@ from .keyboards import (
     feature_keyboard,
     search_intro_keyboard,
     search_results_keyboard,
+    stalk_download_keyboard,
+    stalk_mode_keyboard,
+    stalk_pager_keyboard,
+    stalk_panel_keyboard,
+    stalk_types_keyboard,
     user_reply_keyboard,
 )
 from .search import (
@@ -28,6 +33,17 @@ from .search import (
     safe_keyword,
 )
 from .storage import Storage
+from .stalk import (
+    StalkDataError,
+    StalkReport,
+    StalkReportService,
+    export_report,
+    render_deep,
+    render_groups,
+    render_messages,
+    render_surface,
+    render_types,
+)
 
 
 class BotHandlers:
@@ -51,6 +67,11 @@ class BotHandlers:
         self.search_engine = search_engine or SearchEngine(settings, logger)
         self.search_state: dict[int, dict[str, Any]] = {}
         self.search_sessions: dict[str, dict[str, Any]] = {}
+        self.stalk_service = StalkReportService(
+            settings.stalk_phase2_file, settings.stalk_phase3_dir, settings.stalk_consent_file,
+            settings.search_link_template, settings.search_private_link_template)
+        self.stalk_state: dict[int, dict[str, str]] = {}
+        self.stalk_reports: dict[str, dict[str, Any]] = {}
 
     # ------------------------------------------------------------------ #
     # Entry
@@ -92,29 +113,41 @@ class BotHandlers:
             self._say(chat_id, "🚫 دسترسی شما به بات مسدود شده است.")
             return
 
-        if isinstance(message.get("sticker"), dict):
+        if isinstance(message.get("sticker"), dict) and not (
+            user_id in self.stalk_state and self.stalk_state[user_id].get("mode") == "forward"
+        ):
             return
         text = str(message.get("text") or "").strip()
-        if not text:
+        if not text and user_id not in self.stalk_state:
             return
-        command = text.split()[0].split("@")[0].casefold()
+        command = text.split()[0].split("@")[0].casefold() if text else ""
         if command == "/start" or text.casefold() in {"شروع مجدد", "start"}:
             self.search_state.pop(user_id, None)
+            self.stalk_state.pop(user_id, None)
             self._delete_last(chat_id)
             self.send_user_start(chat_id)
             return
         if command == "/help":
             self.search_state.pop(user_id, None)
+            self.stalk_state.pop(user_id, None)
             self._delete_last(chat_id)
             self._send_help(chat_id)
             return
         if text in USER_REPLY_ACTIONS:
             self.search_state.pop(user_id, None)
+            self.stalk_state.pop(user_id, None)
             self._delete_last(chat_id)
-            self._dispatch_user_action(chat_id, user_id, USER_REPLY_ACTIONS[text])
+            action = USER_REPLY_ACTIONS[text]
+            if action == "feat:stalk" and str((message.get("chat") or {}).get("type") or "private") != "private":
+                self._say(chat_id, "گزارش استاک فقط در گفت‌وگوی خصوصی بات قابل مشاهده است.", user_reply_keyboard())
+                return
+            self._dispatch_user_action(chat_id, user_id, action)
             return
         if user_id in self.search_state:
             self._handle_search_keyword(chat_id, user_id, text)
+            return
+        if user_id in self.stalk_state:
+            self._handle_stalk_input(chat_id, user_id, text, message)
             return
         self._say(chat_id, "از دکمه‌های منو استفاده کن یا /start را بفرست.",
                   user_reply_keyboard())
@@ -131,7 +164,11 @@ class BotHandlers:
         text = str(message.get("text") or "").strip()
         command = text.split()[0].split("@")[0].casefold() if text else ""
         if command == "/start" or text.casefold() in {"شروع مجدد", "start"}:
+            self.stalk_state.pop(user_id, None)
             self.admin.send_home(chat_id)
+            return
+        if user_id in self.stalk_state:
+            self._handle_stalk_input(chat_id, user_id, text, message)
             return
         if text and self.admin.handle_text(chat_id, user_id, text):
             return
@@ -294,6 +331,149 @@ class BotHandlers:
             filter_key = "all"
         self._render_search_page(chat_id, session_id, page, filter_key)
 
+    # ------------------------------------------------------------------ #
+    # Consent-scoped stalk reports (Phase 02/03 local exports)
+    # ------------------------------------------------------------------ #
+
+    def _start_stalk(self, chat_id: int | str, user_id: int) -> None:
+        allowed_requesters = set(self.settings.admin_ids) | set(self.settings.stalk_allowed_user_ids)
+        if user_id not in allowed_requesters:
+            self._say(chat_id, "دسترسی به گزارش استاک برای حساب شما فعال نشده است.", user_reply_keyboard())
+            return
+        feature = self.db.feature("stalk")
+        if feature and feature["status"] == "DISABLED":
+            self._say(chat_id, self.db.message("maintenance"), user_reply_keyboard())
+            return
+        self.stalk_state.pop(user_id, None)
+        self._say(chat_id, "یکی از گزینه‌های زیر رو انتخاب کنید:", stalk_mode_keyboard())
+
+    def _stalk_mode(self, chat_id: int | str, user_id: int, mode: str) -> None:
+        if mode not in {"username", "uid", "forward", "test"}:
+            self._say(chat_id, self.db.message("error"), stalk_mode_keyboard())
+            return
+        self.stalk_state[user_id] = {"mode": mode}
+        if mode == "forward":
+            prompt = "پیام فورواردشده از حساب مجاز را ارسال کن. شناسهٔ فرستندهٔ اصلی بررسی می‌شود."
+        elif mode == "test":
+            prompt = "شناسهٔ حساب تستیِ دارای رضایت را وارد کن؛ این گزینه از همان گزارش واقعی فازهای ۲ و ۳ استفاده می‌کند."
+        elif mode == "uid":
+            prompt = "یوزر آیدی عددی حساب مجاز را ارسال کن:"
+        else:
+            prompt = "یوزرنیم حساب مجاز را با یا بدون @ ارسال کن:"
+        self._say(chat_id, prompt, search_intro_keyboard())
+
+    def _handle_stalk_input(self, chat_id: int | str, user_id: int, text: str,
+                            message: dict[str, Any]) -> None:
+        state = self.stalk_state.get(user_id) or {}
+        mode = state.get("mode", "username")
+        raw = text
+        if mode == "forward":
+            origin = message.get("forward_origin") or {}
+            forwarded = (message.get("forward_from") or message.get("forward_sender")
+                         or origin.get("sender_user") or origin.get("user") or {})
+            forwarded_id = forwarded.get("id") or forwarded.get("user_id")
+            forwarded_username = forwarded.get("username") or forwarded.get("nick")
+            if forwarded_id:
+                raw = str(forwarded_id)
+            elif forwarded_username:
+                raw = str(forwarded_username)
+            else:
+                self._say(chat_id, "این پیام اطلاعات فرستندهٔ اصلی را ندارد. یک پیام فورواردشدهٔ قابل‌شناسایی بفرست.", search_intro_keyboard())
+                return
+        if mode == "uid" and not raw.strip().lstrip("@").isdecimal():
+            self._say(chat_id, "برای این روش فقط شناسهٔ عددی معتبر است. دوباره ارسال کن.", search_intro_keyboard())
+            return
+        self.stalk_state.pop(user_id, None)
+        try:
+            report = self.stalk_service.load(raw)
+        except (ValueError, StalkDataError) as exc:
+            self._say(chat_id, str(exc), stalk_mode_keyboard())
+            return
+        report_id = uuid.uuid4().hex[:8]
+        self.stalk_reports[report_id] = {"owner": user_id, "report": report}
+        if len(self.stalk_reports) > 40:
+            self.stalk_reports.pop(next(iter(self.stalk_reports)), None)
+        self._send_state_sticker(chat_id, "success")
+        self._say(chat_id, render_surface(report), {
+            "inline_keyboard": [[{"text": "مشاهده استاک عمیق", "callback_data": f"st:deep:{report_id}"}],
+                                [{"text": "بازگشت", "callback_data": "u:features"}]],
+        })
+
+    def _get_stalk_report(self, chat_id: int | str, user_id: int, report_id: str) -> StalkReport | None:
+        entry = self.stalk_reports.get(report_id)
+        if not entry or int(entry.get("owner") or 0) != int(user_id):
+            self._say(chat_id, "این گزارش وجود ندارد یا متعلق به شما نیست.", user_reply_keyboard())
+            return None
+        return entry["report"]
+
+    def _handle_stalk_callback(self, chat_id: int | str, user_id: int, data: str) -> None:
+        allowed_requesters = set(self.settings.admin_ids) | set(self.settings.stalk_allowed_user_ids)
+        if user_id not in allowed_requesters:
+            self._say(chat_id, "دسترسی به گزارش استاک برای حساب شما فعال نشده است.", user_reply_keyboard())
+            return
+        parts = data.split(":")
+        if len(parts) < 3:
+            return
+        action, report_id = parts[1], parts[2]
+        if action == "menu":
+            self._start_stalk(chat_id, user_id)
+            return
+        if action == "mode":
+            self._stalk_mode(chat_id, user_id, report_id)
+            return
+        if action == "noop":
+            return
+        if action == "soon":
+            self._say(chat_id, "این بخش به زودی فعال خواهد شد.", {"inline_keyboard": [[{"text": "Ok", "callback_data": f"st:panel:{report_id}"}]]})
+            return
+        report = self._get_stalk_report(chat_id, user_id, report_id)
+        if report is None:
+            return
+        if action == "deep":
+            self._say(chat_id, render_deep(report), stalk_panel_keyboard(report_id))
+        elif action == "panel":
+            self._say(chat_id, render_deep(report), stalk_panel_keyboard(report_id))
+        elif action == "types":
+            self._say(chat_id, render_types(report), stalk_types_keyboard(report_id, dict(report.type_counts)))
+        elif action in {"groups", "common", "favorites"}:
+            try:
+                page = max(1, int(parts[3]))
+            except (IndexError, ValueError):
+                page = 1
+            common = action == "common"
+            # Reuse the report renderer with the selected list for favourites.
+            original = report.groups
+            if action == "favorites":
+                report.groups = report.favorites
+            text, pages = render_groups(report, page, self.settings.stalk_page_size, common=common)
+            report.groups = original
+            self._say(chat_id, text, stalk_pager_keyboard(report_id, action, page, pages))
+        elif action == "messages":
+            try:
+                page = max(1, int(parts[3]))
+                kind = parts[4] if len(parts) > 4 else "all"
+            except (IndexError, ValueError):
+                page, kind = 1, "all"
+            text, pages = render_messages(report, page, self.settings.stalk_page_size, kind)
+            self._say(chat_id, text, stalk_pager_keyboard(report_id, action, page, pages, kind))
+        elif action == "download":
+            self._say(chat_id, f"فرمت فایل خروجی پیام‌های {report.username or report.uid} را انتخاب کن:", stalk_download_keyboard(report_id))
+        elif action == "export":
+            fmt = parts[3] if len(parts) > 3 else "txt"
+            if fmt not in {"csv", "json", "html", "txt"}:
+                fmt = "txt"
+            export_dir = self.settings.state_dir / "stalk_exports"
+            path = export_report(report, fmt, export_dir / f"report_{report_id}.{fmt}")
+            try:
+                self.api.send_document(chat_id, path, caption=f"گزارش {report.username or report.uid}")
+            except (BotAPIError, OSError) as exc:
+                self.logger.error("Stalk export delivery failed; type=%s", type(exc).__name__)
+                self._say(chat_id, "ارسال فایل ناموفق بود. دوباره تلاش کن.", stalk_download_keyboard(report_id))
+            finally:
+                path.unlink(missing_ok=True)
+        elif action == "share":
+            self._say(chat_id, "متن خلاصهٔ گزارش برای اشتراک‌گذاری:\n\n" + render_surface(report), stalk_panel_keyboard(report_id))
+
     def _send_state_sticker(self, chat_id: int | str, key: str) -> None:
         media_key = {"not_enough": "no_result"}.get(key, key)
         file_id = self.db.media("sticker", media_key)
@@ -341,7 +521,14 @@ class BotHandlers:
         if data.startswith("sr:"):
             self._handle_search_callback(chat_id, user_id, data)
             return
+        if data.startswith("st:"):
+            if str((message.get("chat") or {}).get("type") or "private") != "private":
+                self._say(chat_id, "گزارش استاک فقط در گفت‌وگوی خصوصی بات قابل مشاهده است.", user_reply_keyboard())
+                return
+            self._handle_stalk_callback(chat_id, user_id, data)
+            return
         self.search_state.pop(user_id, None)
+        self.stalk_state.pop(user_id, None)
         self._dispatch_user_action(chat_id, user_id, data)
 
     def _dispatch_user_action(self, chat_id: int | str, user_id: int, action: str) -> None:
@@ -359,6 +546,8 @@ class BotHandlers:
             key = action.split(":", 1)[1]
             if key == "search":
                 self._start_search(chat_id, user_id)
+            elif key == "stalk":
+                self._start_stalk(chat_id, user_id)
             else:
                 self._send_feature(chat_id, key)
         else:

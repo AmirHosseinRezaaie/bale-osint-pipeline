@@ -87,6 +87,17 @@ class ApiTests(unittest.TestCase):
         self.assertNotIn("caption", session.calls[0]["data"])
         self.assertEqual(api.last_send_method, "sendSticker")
 
+    def test_send_document_uploads_report_file(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "report.json"
+            path.write_text("{}", encoding="utf-8")
+            session = FakeSession([FakeResponse({"ok": True, "result": {"message_id": 10}})])
+            api = BaleBotAPI(self.settings, session=session)
+            api.send_document(7, path, caption="report")
+            self.assertEqual(session.calls[0]["url"].rsplit("/", 1)[-1], "sendDocument")
+            self.assertEqual(session.calls[0]["data"]["caption"], "report")
+            self.assertIn("document", session.calls[0]["files"])
+
 
 if __name__ == "__main__":
     unittest.main()

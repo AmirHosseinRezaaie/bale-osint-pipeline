@@ -143,7 +143,7 @@ class Storage:
             self.conn.execute(
                 "INSERT OR IGNORE INTO bot_features(key, status, message_key, updated_at) "
                 "VALUES (?, ?, ?, ?)",
-                (key, "ACTIVE" if key == "search" else "DEVELOPMENT", spec["message_key"], now),
+                (key, "ACTIVE" if key in {"search", "stalk"} else "DEVELOPMENT", spec["message_key"], now),
             )
         # One-time migration for databases created before global search existed.
         if self._meta("search_feature_activated_v1") is None:

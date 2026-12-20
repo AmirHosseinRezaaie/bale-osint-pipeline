@@ -92,6 +92,12 @@ class Settings:
     search_concurrency: int = 4
     search_link_template: str = "https://ble.ir/{nick}/{rid}/{date}"
     search_private_link_template: str = "https://ble.ir/c/{peer_id}/{rid}/{date}"
+    # Stalk reports are read from the local Phase 02/03 exports only.
+    stalk_phase2_file: Path = BASE_DIR.parent / "02-common-groups" / "output" / "common_groups.json"
+    stalk_phase3_dir: Path = BASE_DIR.parent / "03-collection" / "output" / "messages"
+    stalk_consent_file: Path = STATE_DIR / "consented_targets.txt"
+    stalk_page_size: int = 6
+    stalk_allowed_user_ids: tuple[int, ...] = ()
     initial_coins: int = 10
     log_level: str = "INFO"
     log_file: Path = LOG_DIR / "stalker-bot.log"
@@ -145,7 +151,19 @@ class Settings:
         assets_dir = (BASE_DIR / assets).resolve() if assets else ASSETS_DIR
         log_file = os.getenv("LOG_FILE", "").strip()
         state = os.getenv("STATE_DIR", "").strip()
+        state_dir = (BASE_DIR / state).resolve() if state else STATE_DIR
         database = os.getenv("DATABASE_PATH", "").strip()
+        stalk_page_size = _env_int("STALK_PAGE_SIZE", 6)
+        if not 1 <= stalk_page_size <= 20:
+            raise ValueError("STALK_PAGE_SIZE must be between 1 and 20.")
+        stalk_allowed_user_ids: list[int] = []
+        for raw in os.getenv("STALK_ALLOWED_USER_IDS", "").replace(";", ",").split(","):
+            value = raw.strip()
+            if value:
+                try:
+                    stalk_allowed_user_ids.append(int(value))
+                except ValueError as exc:
+                    raise ValueError("STALK_ALLOWED_USER_IDS must contain numeric user IDs.") from exc
         return cls(
             bot_token=token,
             api_base=api_base,
@@ -155,7 +173,7 @@ class Settings:
             poll_timeout=poll_timeout,
             request_timeout=request_timeout,
             assets_dir=assets_dir,
-            state_dir=(BASE_DIR / state).resolve() if state else STATE_DIR,
+            state_dir=state_dir,
             database_path=(BASE_DIR / database).resolve() if database else DATA_DIR / "stalker.db",
             search_token=os.getenv("SEARCH_TOKEN", "").strip(),
             search_tokens_file=_env_path("SEARCH_TOKENS_FILE", DEFAULT_TOKENS_FILE),
@@ -179,6 +197,14 @@ class Settings:
             search_private_link_template=os.getenv(
                 "SEARCH_PRIVATE_LINK_TEMPLATE", "https://ble.ir/c/{peer_id}/{rid}/{date}").strip()
             or "https://ble.ir/c/{peer_id}/{rid}/{date}",
+            stalk_phase2_file=_env_path(
+                "STALK_PHASE2_FILE", BASE_DIR.parent / "02-common-groups" / "output" / "common_groups.json"),
+            stalk_phase3_dir=_env_path(
+                "STALK_PHASE3_DIR", BASE_DIR.parent / "03-collection" / "output" / "messages"),
+            stalk_consent_file=_env_path(
+                "STALK_CONSENT_FILE", state_dir / "consented_targets.txt"),
+            stalk_page_size=stalk_page_size,
+            stalk_allowed_user_ids=tuple(dict.fromkeys(stalk_allowed_user_ids)),
             initial_coins=initial_coins,
             log_level=level,
             log_file=(BASE_DIR / log_file).resolve() if log_file else LOG_DIR / "stalker-bot.log",

@@ -87,6 +87,11 @@ SETTINGS_TEXT = (
     "*Your Tools, Your Rules!* 🎛"
 )
 
+STALK_TEXT = (
+    "🕵️‍♂️ استاک گزارش‌های مجاز\n\n"
+    "شناسهٔ حسابی را وارد کن که رضایت صاحب آن در فهرست محلی ثبت شده و گزارش‌های فازهای ۲ و ۳ برای آن آماده است."
+)
+
 ERROR_TEXT = (
     "❌ *مشکلی پیش آمد*\n\n"
     "درخواستت انجام نشد. لطفاً دوباره تلاش کن یا با پشتیبانی در ارتباط باش."
@@ -106,6 +111,7 @@ FEATURES_INTRO = (
     "🔍 *آشنایی با قابلیت‌های Persian Stalker*\n\n"
     "این بات برای جست‌وجو، جمع‌آوری و تحلیل ردپای دیجیتال در تلگرام طراحی شده است:\n\n"
     "🔎 جست‌وجوی جدید — پیدا کردن ردپاها در گروه‌های عمومی\n"
+    "🕵️‍♂️ استاک — گزارش داده‌های مجاز با ثبت رضایت\n"
     "📂 آرشیو — مرور جست‌وجوهای قبلی\n"
     "📊 گزارش‌ها — بررسی یکپارچهٔ نتایج\n"
     "🧠 تحلیل هوشمند — خلاصه و دسته‌بندی با کمک هوش مصنوعی\n"
@@ -125,7 +131,8 @@ HELP_TEXT = (
 PROJECT_STATUS = (
     "📡 *وضعیت پروژه*\n\n"
     "🟢 گیف‌ها و استیکرهای خوش‌آمدگویی آماده‌اند.\n"
-    "🟡 جست‌وجوی جدید — در حال توسعه\n"
+    "🟢 جست‌وجوی جدید — فعال\n"
+    "🟡 استاک — گزارش از خروجی‌های مجاز فازهای ۲ و ۳\n"
     "🟡 آرشیو — در حال توسعه\n"
     "🟡 گزارش‌ها — در حال توسعه\n"
     "🟡 تحلیل هوشمند — در حال توسعه\n"
@@ -163,6 +170,7 @@ MESSAGE_DEFAULTS: dict[str, str] = {
     "reports": REPORTS_TEXT,
     "ai": AI_TEXT,
     "settings": SETTINGS_TEXT,
+    "stalk": STALK_TEXT,
     "error": ERROR_TEXT,
     "search_no_results": SEARCH_NO_RESULTS_TEXT,
     "search_error": SEARCH_ERROR_TEXT,
@@ -193,6 +201,7 @@ FEATURE_DEFS: dict[str, dict[str, str]] = {
     "reports": {"label": "📊 گزارش‌ها", "message_key": "reports"},
     "ai": {"label": "🧠 تحلیل هوشمند", "message_key": "ai"},
     "settings": {"label": "⚙️ تنظیمات", "message_key": "settings"},
+    "stalk": {"label": "🕵️‍♂️ استاک", "message_key": "stalk"},
 }
 
 FEATURE_STATUS_LABELS = {

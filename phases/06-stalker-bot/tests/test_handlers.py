@@ -1,4 +1,5 @@
 import logging
+import json
 import sys
 import tempfile
 import unittest
@@ -19,6 +20,7 @@ class FakeAPI:
         self.stickers = []
         self.answers = []
         self.deleted = []
+        self.documents = []
         self.next_id = 1
 
     def send_message(self, chat_id, text, reply_markup=None, parse_mode=None):
@@ -39,6 +41,9 @@ class FakeAPI:
 
     def delete_message(self, chat_id, message_id):
         self.deleted.append(message_id)
+
+    def send_document(self, chat_id, path, caption=None):
+        self.documents.append({"chat_id": chat_id, "path": path, "caption": caption})
 
 
 class FakeSearch:
@@ -69,10 +74,28 @@ class HandlerTests(unittest.TestCase):
         self.api = FakeAPI()
         self.db = Storage(Path(self.temp.name) / "bot.db")
         self.db.set_media("sticker", "welcome", "welcome-file-id")
+        self.db.set_media("sticker", "success", "success-file-id")
+        phase2 = Path(self.temp.name) / "phase2.json"
+        phase3_dir = Path(self.temp.name) / "messages"
+        phase3_dir.mkdir()
+        consent = Path(self.temp.name) / "consented_targets.txt"
+        consent.write_text("sample_target\n123456\n", encoding="utf-8")
+        phase2.write_text(json.dumps({"results": [{"username": "sample_target", "result": {
+            "groups": [{"group_id": 1, "title": "Sample room", "username": "sample_room"}]
+        }}]}), encoding="utf-8")
+        (phase3_dir / "sample_target.json").write_text(json.dumps({
+            "target": {"uid": "123456", "username": "sample_target"},
+            "groups": [{"group_id": 1, "title": "Sample room", "username": "sample_room",
+                        "collected": 1, "messages": [{"rid": 9, "date": 100, "kind": "text", "text": "sample message"}]}]
+        }), encoding="utf-8")
         self.settings = Settings(
             admin_ids=(42,),
             support_id="@sample_support",
             channel_url="https://ble.ir/sample_channel",
+            stalk_phase2_file=phase2,
+            stalk_phase3_dir=phase3_dir,
+            stalk_consent_file=consent,
+            stalk_allowed_user_ids=(100,),
         )
         self.handlers = BotHandlers(
             self.api, load_assets(ASSETS_DIR),
@@ -85,13 +108,13 @@ class HandlerTests(unittest.TestCase):
         self.temp.cleanup()
 
     def _message(self, text, user_id=100, chat_id=7):
-        return {"message": {"chat": {"id": chat_id},
+        return {"message": {"chat": {"id": chat_id, "type": "private"},
                             "from": {"id": user_id, "first_name": "Sample", "username": "sample"},
                             "text": text}}
 
     def _callback(self, data, user_id=100, chat_id=7):
         return {"callback_query": {"id": "cb", "data": data,
-                                   "message": {"chat": {"id": chat_id}},
+                                   "message": {"chat": {"id": chat_id, "type": "private"}},
                                    "from": {"id": user_id, "first_name": "Sample"}}}
 
     def test_regular_start_sends_welcome_sticker_text_and_menu(self):
@@ -117,6 +140,10 @@ class HandlerTests(unittest.TestCase):
             for button in row
         ]
         self.assertIn("💬 مدیریت پیام‌ها", texts)
+
+    def test_admin_can_open_stalk_menu_from_admin_panel(self):
+        self.handlers.handle_update(self._callback("st:menu:home", user_id=42))
+        self.assertIn("یکی از گزینه‌های زیر", self.api.messages[-1]["text"])
 
     def test_features_button_shows_user_main_menu(self):
         self.handlers.handle_update(self._callback("u:features"))
@@ -211,6 +238,72 @@ class HandlerTests(unittest.TestCase):
         self.db.set_blocked(100, True)
         self.handlers.handle_update(self._message("/start", user_id=100))
         self.assertIn("مسدود", self.api.messages[0]["text"])
+
+    def test_stalk_menu_and_consent_scoped_report_flow(self):
+        self.handlers.handle_update(self._message("🕵️‍♂️ استاک"))
+        self.assertIn("یکی از گزینه‌های زیر", self.api.messages[-1]["text"])
+        callbacks = [button["callback_data"] for row in self.api.messages[-1]["reply_markup"]["inline_keyboard"] for button in row]
+        self.assertIn("st:mode:username", callbacks)
+        self.handlers.handle_update(self._callback("st:mode:username"))
+        self.handlers.handle_update(self._message("@sample_target"))
+        self.assertIn("ردپاهای سطحی", self.api.messages[-1]["text"])
+        self.assertIn("success-file-id", [item["file_id"] for item in self.api.stickers])
+        report_id = next(iter(self.handlers.stalk_reports))
+        self.handlers.handle_update(self._callback(f"st:deep:{report_id}"))
+        self.assertIn("تعداد پیام‌ها: 1", self.api.messages[-1]["text"])
+        panel_callbacks = [button["callback_data"] for row in self.api.messages[-1]["reply_markup"]["inline_keyboard"] for button in row]
+        self.assertEqual(len(panel_callbacks), 11)
+        self.handlers.handle_update(self._callback(f"st:types:{report_id}"))
+        self.assertIn("متن: 1", self.api.messages[-1]["text"])
+        self.handlers.handle_update(self._callback(f"st:groups:{report_id}:1"))
+        self.assertIn("sample\\_room", self.api.messages[-1]["text"])
+        self.handlers.handle_update(self._callback(f"st:common:{report_id}:1"))
+        self.assertIn("گروه‌های مشترک", self.api.messages[-1]["text"])
+        self.handlers.handle_update(self._callback(f"st:messages:{report_id}:1:text"))
+        self.assertIn("sample message", self.api.messages[-1]["text"])
+        self.handlers.handle_update(self._callback(f"st:favorites:{report_id}:1"))
+        self.assertIn("لیست گروه‌ها", self.api.messages[-1]["text"])
+        self.handlers.handle_update(self._callback(f"st:soon:{report_id}"))
+        self.assertIn("به زودی فعال", self.api.messages[-1]["text"])
+        self.handlers.handle_update(self._callback(f"st:share:{report_id}"))
+        self.assertIn("خلاصه", self.api.messages[-1]["text"])
+
+    def test_stalk_numeric_id_mode_uses_existing_export(self):
+        self.handlers.handle_update(self._callback("st:mode:uid"))
+        self.handlers.handle_update(self._message("123456"))
+        self.assertIn("ردپاهای سطحی", self.api.messages[-1]["text"])
+
+    def test_stalk_rejects_target_without_consent(self):
+        self.handlers.handle_update(self._callback("st:mode:username"))
+        self.handlers.handle_update(self._message("@unknown_target"))
+        self.assertIn("رضایت", self.api.messages[-1]["text"])
+        self.assertEqual(self.handlers.stalk_reports, {})
+
+    def test_stalk_denies_requester_outside_allowlist(self):
+        self.handlers.handle_update(self._message("🕵️‍♂️ استاک", user_id=101))
+        self.assertIn("دسترسی", self.api.messages[-1]["text"])
+        self.assertNotIn(101, self.handlers.stalk_state)
+
+    def test_stalk_is_private_chat_only(self):
+        update = self._message("🕵️‍♂️ استاک")
+        update["message"]["chat"]["type"] = "group"
+        self.handlers.handle_update(update)
+        self.assertIn("گفت‌وگوی خصوصی", self.api.messages[-1]["text"])
+        self.assertNotIn(100, self.handlers.stalk_state)
+
+    def test_stalk_forward_mode_requires_forward_sender_metadata(self):
+        self.handlers.handle_update(self._callback("st:mode:forward"))
+        self.handlers.handle_update({"message": {"chat": {"id": 7}, "from": {"id": 100},
+                                                  "forward_from": {"username": "sample_target"}}})
+        self.assertIn("ردپاهای سطحی", self.api.messages[-1]["text"])
+
+    def test_stalk_download_exports_selected_format(self):
+        self.handlers.handle_update(self._callback("st:mode:username"))
+        self.handlers.handle_update(self._message("sample_target"))
+        report_id = next(iter(self.handlers.stalk_reports))
+        self.handlers.handle_update(self._callback(f"st:export:{report_id}:json"))
+        self.assertEqual(len(self.api.documents), 1)
+        self.assertFalse(self.api.documents[0]["path"].exists())
 
 
 if __name__ == "__main__":
