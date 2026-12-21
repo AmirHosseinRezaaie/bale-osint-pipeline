@@ -447,6 +447,9 @@ async def _collect_group_pages(
                 timeout=settings.rpc_timeout,
                 since_date=settings.since_date,
                 sender_access_hash=sender_hash,
+                group_username=str(record.get("username") or handle.username or ""),
+                link_template=settings.message_link_template,
+                private_link_template=settings.private_message_link_template,
             )
         else:
             page = await search_page(
@@ -459,6 +462,9 @@ async def _collect_group_pages(
                 from_date=settings.from_date,
                 since_date=settings.since_date,
                 sender_access_hash=sender_hash,
+                group_username=str(record.get("username") or handle.username or ""),
+                link_template=settings.message_link_template,
+                private_link_template=settings.private_message_link_template,
             )
 
         fresh = [

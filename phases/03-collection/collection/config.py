@@ -127,6 +127,8 @@ class Settings:
     request_delay: float = 0.0
     max_retries: int = 2
     retry_backoff: float = 2.0
+    message_link_template: str = "https://ble.ir/{nick}/{rid}/{date}"
+    private_message_link_template: str = "https://ble.ir/c/{peer_id}/{rid}/{date}"
 
     @classmethod
     def from_environment(cls) -> "Settings":
@@ -214,6 +216,12 @@ class Settings:
             request_delay=request_delay,
             max_retries=max_retries,
             retry_backoff=retry_backoff,
+            message_link_template=os.getenv(
+                "MESSAGE_LINK_TEMPLATE", "https://ble.ir/{nick}/{rid}/{date}").strip()
+            or "https://ble.ir/{nick}/{rid}/{date}",
+            private_message_link_template=os.getenv(
+                "PRIVATE_MESSAGE_LINK_TEMPLATE", "https://ble.ir/c/{peer_id}/{rid}/{date}").strip()
+            or "https://ble.ir/c/{peer_id}/{rid}/{date}",
         )
 
 

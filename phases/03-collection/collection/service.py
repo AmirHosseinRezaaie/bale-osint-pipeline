@@ -34,6 +34,33 @@ MATCH_PROFILE_NICK = "profile_nick"
 MATCH_NUMERIC_UNIQUE_PROFILE = "numeric_unique_profile"
 _MAX_VERIFY_CANDIDATES = 10
 
+MESSAGE_LINK_TEMPLATE = "https://ble.ir/{nick}/{rid}/{date}"
+PRIVATE_MESSAGE_LINK_TEMPLATE = "https://ble.ir/c/{peer_id}/{rid}/{date}"
+
+
+def build_message_link(
+    group_id: int,
+    group_username: str | None,
+    rid: int,
+    date: int,
+    *,
+    link_template: str = MESSAGE_LINK_TEMPLATE,
+    private_link_template: str = PRIVATE_MESSAGE_LINK_TEMPLATE,
+) -> str:
+    """Build the public or private Bale link for one message."""
+    username = str(group_username or "").strip().lstrip("@")
+    if username:
+        template = link_template or MESSAGE_LINK_TEMPLATE
+        return template.format(
+            nick=username, username=username, rid=rid, date=date,
+            group_id=group_id, peer_id=group_id,
+        )
+    template = private_link_template or PRIVATE_MESSAGE_LINK_TEMPLATE
+    return template.format(
+        nick="", username="", rid=rid, date=date,
+        group_id=group_id, peer_id=group_id,
+    )
+
 _TEXT_VARIANTS = ("textMessage", "longTextMessage")
 _MEDIA_EXT_KINDS = (
     ("documentExPhoto", "photo"),
@@ -301,6 +328,7 @@ class GroupHandle:
     access_hash: int
     title: str | None = None
     is_member: bool | None = None
+    username: str | None = None
 
 
 def _candidate_pairs(response: Any) -> dict[int, int]:
@@ -519,10 +547,12 @@ async def ensure_group_handle(
         or 1
     )
     title = str(getattr(full, "title", "") or "") or None
+    nick = getattr(full, "nick", None)
+    username = str(getattr(nick, "value", nick) or "").strip().lstrip("@") or None
     is_member = None
     if _has(full, "isMember"):
         is_member = bool(getattr(full.isMember, "value", False))
-    return GroupHandle(resolved_id, resolved_hash, title, is_member)
+    return GroupHandle(resolved_id, resolved_hash, title, is_member, username)
 
 
 # --------------------------------------------------------------------------- #
@@ -694,18 +724,28 @@ def message_from_search(
     *,
     group_access_hash: int = 0,
     sender_access_hash: int = 0,
+    group_username: str | None = None,
+    link_template: str = MESSAGE_LINK_TEMPLATE,
+    private_link_template: str = PRIVATE_MESSAGE_LINK_TEMPLATE,
 ) -> dict[str, Any]:
     """Normalize one ``SearchResult.result`` into a plain message record."""
     sender_id = int(getattr(hit, "senderId", 0) or 0)
     content = hit.content if _has(hit, "content") else None
     kind, text, media, variant = describe_content(content)
+    rid = int(getattr(hit, "rid", 0) or 0)
+    date = int(getattr(hit, "date", 0) or 0)
     return {
-        "rid": int(getattr(hit, "rid", 0) or 0),
-        "date": int(getattr(hit, "date", 0) or 0),
+        "rid": rid,
+        "date": date,
         "sender_id": sender_id,
         "kind": kind,
         "text": text,
         "media": media,
+        "link": build_message_link(
+            group_id, group_username, rid, date,
+            link_template=link_template,
+            private_link_template=private_link_template,
+        ),
         "reply_to_rid": None,
         "edited_at": None,
         "raw_variant": variant,
@@ -729,6 +769,9 @@ async def search_page(
     from_date: int = 0,
     since_date: int = 0,
     sender_access_hash: int = 0,
+    group_username: str | None = None,
+    link_template: str = MESSAGE_LINK_TEMPLATE,
+    private_link_template: str = PRIVATE_MESSAGE_LINK_TEMPLATE,
 ) -> Page:
     """Ask Bale for one page of this sender's messages in this group."""
     from bale import bale_pb2 as pb
@@ -760,6 +803,9 @@ async def search_page(
             result, group_id,
             group_access_hash=group_access_hash,
             sender_access_hash=sender_access_hash,
+            group_username=group_username,
+            link_template=link_template,
+            private_link_template=private_link_template,
         )
         result_peer = getattr(result, "peer", None)
         same_group = (
@@ -809,6 +855,9 @@ def message_from_history(
     *,
     group_access_hash: int = 0,
     sender_access_hash: int = 0,
+    group_username: str | None = None,
+    link_template: str = MESSAGE_LINK_TEMPLATE,
+    private_link_template: str = PRIVATE_MESSAGE_LINK_TEMPLATE,
 ) -> dict[str, Any]:
     """Normalize one ``History`` entry into a plain message record."""
     content = entry.message if _has(entry, "message") else None
@@ -816,13 +865,20 @@ def message_from_history(
     reply_to_rid = None
     if _has(entry, "quotedMessage"):
         reply_to_rid = _wrapped_int(entry.quotedMessage, "messageId")
+    rid = int(getattr(entry, "rid", 0) or 0)
+    date = int(getattr(entry, "date", 0) or 0)
     return {
-        "rid": int(getattr(entry, "rid", 0) or 0),
-        "date": int(getattr(entry, "date", 0) or 0),
+        "rid": rid,
+        "date": date,
         "sender_id": int(getattr(entry, "senderUid", 0) or 0),
         "kind": kind,
         "text": text,
         "media": media,
+        "link": build_message_link(
+            group_id, group_username, rid, date,
+            link_template=link_template,
+            private_link_template=private_link_template,
+        ),
         "reply_to_rid": reply_to_rid,
         "edited_at": _wrapped_int(entry, "editedAt"),
         "raw_variant": variant,
@@ -844,6 +900,9 @@ async def history_page(
     timeout: float = 20.0,
     since_date: int = 0,
     sender_access_hash: int = 0,
+    group_username: str | None = None,
+    link_template: str = MESSAGE_LINK_TEMPLATE,
+    private_link_template: str = PRIVATE_MESSAGE_LINK_TEMPLATE,
 ) -> Page:
     """Read one page of group history and keep only this sender's messages."""
     from bale import bale_pb2 as pb
@@ -870,6 +929,9 @@ async def history_page(
             entry, group_id,
             group_access_hash=group_access_hash,
             sender_access_hash=sender_access_hash,
+            group_username=group_username,
+            link_template=link_template,
+            private_link_template=private_link_template,
         )
         if since_date and message["date"] and message["date"] < int(since_date):
             skipped += 1

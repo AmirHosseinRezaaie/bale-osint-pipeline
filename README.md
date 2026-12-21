@@ -36,19 +36,19 @@
 
 ### 🕵️‍♂️ استاکر فارسی · **PERSIAN STALKER**
 
-**ابزار پژوهشی جست‌وجو و تحلیل ردپای دیجیتال با کنترل دسترسی و رضایت.**
+**ابزار پژوهشی جست‌وجو و تحلیل ردپای دیجیتال با کنترل دسترسی.**
 
 [![Open in Bale](https://img.shields.io/badge/🤖%20شروع%20در%20بله-%40persianstalker__bot-16A5A5?style=for-the-badge)](https://ble.ir/persianstalker_bot)
 
 `@persianstalker_bot` · بله · **نسخهٔ اول محصول**
 
-✅ جست‌وجوی سراسری فعال · ✅ گزارش استاک از خروجی‌های مجاز فازهای ۲ و ۳ · 🛠 پنل مدیریت · 🎞️ گیف‌ها موقتاً غیرفعال‌اند.
+✅ جست‌وجوی سراسری فعال · ✅ گزارش استاک زنده از گروه‌های مشترک و پیام‌ها · 🛠 پنل مدیریت · 🎞️ گیف‌ها موقتاً غیرفعال‌اند.
 
 </div>
 
 | 🕵️ هویت | ⚡ تجربه | 🔍 مأموریت |
 |:---:|:---:|:---:|
-| نام و برند اختصاصی **Persian Stalker** با تصویر پروفایل و خوش‌آمد اختصاصی | منوی کاربر، پنل مدیریت، جست‌وجوی سراسری و گزارش استاک مجاز | تحلیل خروجی‌های موجود فازهای ۲ و ۳ با ثبت رضایت و دسترسی درخواست‌کننده |
+| نام و برند اختصاصی **Persian Stalker** با تصویر پروفایل و خوش‌آمد اختصاصی | منوی کاربر، پنل مدیریت، جست‌وجوی سراسری و گزارش استاک | اجرای زندهٔ گروه‌های مشترک و جمع‌آوری پیام‌های هدف |
 
 <details>
 <summary><b>👋 متن خوش‌آمد بات را ببین</b></summary>
@@ -108,7 +108,7 @@
 | **۰۳** | 📨 Collection | استخراج پیام، پروفایل و متادیتای عمومی | ✅ پیاده‌سازی‌شده (گام ۲: دسته‌ای و پایدار) |
 | **۰۴** | 🛰️ Dispatcher | توزیع کار بین چند سشن | ✅ پیاده‌سازی‌شده (گام ۱: برنامه‌ریز) |
 | **۰۵** | 🩺 Join Manager | اجرای موازی جوین روی چند سشن با checkpoint | ✅ پیاده‌سازی‌شده (گام ۱: اجرای موازی) |
-| **۰۶** | 🔮 Persian Stalker | بات بله، جست‌وجو و گزارش استاک مبتنی بر رضایت | 🛠 نسخهٔ اولیهٔ گزارش؛ جمع‌آوری زنده در ادامه |
+| **۰۶** | 🔮 Persian Stalker | بات بله، جست‌وجو و گزارش استاک زندهٔ گروه‌های مشترک | ✅ گزارش زنده و مستقل از فازهای دیگر |
 | **۰۷+** | 🧠 Analysis | تحلیل روابط، فعالیت و گزارش نهایی | 🗺️ چشم‌انداز |
 
 > [!NOTE]
@@ -372,6 +372,6 @@ This repository is **phased and review-gated**: reviewed code and offline tests 
 
 **Phase 2 — Common Groups** builds the mutual-group dataset with a resumable batch checkpoint. **Phase 3 — Collection** extracts each user's messages with search/history fallback and watch mode. **Phase 4 — Dispatcher** plans capacity-aware group distribution across sessions. **Phase 5 — Join Manager** executes that plan in parallel across sessions with per-group checkpoints, progress JSON and resumable runs.
 
-**Phase 6 — Persian Stalker** is the product front-end on Bale ([`@persianstalker_bot`](https://ble.ir/persianstalker_bot)): it ships a Wellcome sticker start, reply-keyboard user menu, admin panel, global multi-session message search, and a consent-scoped report UI that reads existing Phase 02/03 exports. Live collection from the bot, reactions, friends and channel membership remain follow-up work.
+**Phase 6 — Persian Stalker** is the product front-end on Bale ([`@persianstalker_bot`](https://ble.ir/persianstalker_bot)): it ships a Wellcome sticker start, reply-keyboard user menu, admin panel, global multi-session message search, and a live stalk report that resolves mutual groups and collects the target's messages directly through Bale RPCs. Reactions, friends and channel membership remain follow-up work.
 
 > This project is for education, research on public data, and testing on accounts/groups you own or are authorised to use. Unauthorised surveillance, mass joining, spam, and bypassing platform limits are out of scope.

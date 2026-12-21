@@ -65,12 +65,12 @@
 
 کاربر در بات آیدی یک نفر را می‌فرستد و بات:
 
-1. با **فاز ۰۲** گروه‌های مشترک آن آیدی را می‌گیرد؛
-2. با **فاز ۰۳** پیام‌های همان آیدی را در آن گروه‌ها استخراج می‌کند؛
+1. به‌صورت زنده گروه‌های مشترک آن آیدی را می‌گیرد؛
+2. پیام‌های همان آیدی را در آن گروه‌ها جمع‌آوری می‌کند؛
 3. خروجی را به شکل **کارت اطلاعات، خلاصهٔ گروه‌ها و پیام‌های کلیدی** نشان می‌دهد؛
 4. در صورت کمبود سکه/سهمیه، وضعیت را شفاف اعلام می‌کند.
 
-این فاز، **لایهٔ رابط کاربری** آن پایپ‌لاین است؛ موتور جمع‌آوری در فازهای قبلی می‌ماند.
+این فاز هم رابط کاربری و هم موتور جمع‌آوری زنده را در خود دارد و برای اجرا به فایل یا کد فازهای دیگر وابسته نیست.
 
 ## 🎛️ نسخهٔ اول: رفتار کاربر و مدیر
 
@@ -132,11 +132,10 @@
 
 1. `SEARCH_TOKEN` در `.env` (یک توکن)
 2. `SEARCH_TOKENS_FILE` (یک توکن در هر خط)
-3. `SEARCH_SESSIONS_FILE` (مانیفست سشن‌های فاز ۰۵)
-4. `SEARCH_SESSIONS_DIR` و پوشهٔ محلی `sessions/` (فایل‌های `*.token`)
-5. در صورت نبود هیچ توکنی، `BALE_TOKEN` از `../03-collection/.env` به‌عنوان fallback
+3. `SEARCH_SESSIONS_FILE` (مانیفست محلی `sessions/sessions.json`)
+4. `SEARCH_SESSIONS_DIR` (فایل‌های `*.token`؛ پیش‌فرض `sessions/`)
 
-پیش‌فرض‌ها به `../05-join-manager/input/sessions.json` و `../05-join-manager/sessions` اشاره می‌کنند. نمونهٔ محلی:
+پیش‌فرض‌ها فقط داخل پوشهٔ `sessions/` خود بات هستند و هیچ فایلی از فازهای دیگر خوانده نمی‌شود. نمونهٔ محلی:
 
 ```powershell
 mkdir sessions
@@ -213,10 +212,10 @@ flowchart TD
     B --> H[handlers.py<br/>menus & commands]
     H --> A[api.py<br/>Bale Bot API]
     A --> C[🎞️ assets/stickers]
-    H -. future .-> S[services/stalker.py]
-    S --> P2[Phase 02<br/>common groups]
-    S --> P3[Phase 03<br/>messages]
-    S --> R[📊 Stalk report]
+    H --> L[live.py<br/>live Phase 02/03 RPC]
+    L --> P2[Bale<br/>common groups]
+    L --> P3[Bale<br/>message search/history]
+    L --> R[📊 Stalk report]
 ```
 
 ```text
@@ -235,7 +234,8 @@ flowchart TD
 │   ├── sticker_vault.py   ← مهاجرت file_idهای محلی
 │   ├── search.py          ← جست‌وجوی سراسری سشن‌ها، دسته‌بندی، حذف تکراری و رندر
 │   ├── runner.py          ← long polling
-│   └── services/          ← اتصال آیندهٔ فاز ۰۲ و ۰۳
+│   ├── live.py            ← اجرای زندهٔ گروه‌های مشترک و جمع‌آوری پیام‌ها
+│   └── stalk.py           ← ساخت/نمایش/خروجی گزارش استاک
 ├── assets/
 │   ├── images/            ← پروفایل و نمونهٔ منوها
 │   └── stickers/          ← welcome/search/surprise/success/not-enough
@@ -306,15 +306,14 @@ python -m stalker_bot --max-updates 5
 | `DATABASE_PATH` | `data/stalker.db` | دیتابیس SQLite (git-ignored) |
 | `SEARCH_TOKEN` | خالی | یک توکن سشن کاربری برای جست‌وجو |
 | `SEARCH_TOKENS_FILE` | `sessions/tokens.txt` | فایل توکن‌ها (یک توکن در هر خط) |
-| `SEARCH_SESSIONS_FILE` | `../05-join-manager/input/sessions.json` | مانیفست سشن‌ها |
-| `SEARCH_SESSIONS_DIR` | `../05-join-manager/sessions` | پوشهٔ `*.token` |
+| `SEARCH_SESSIONS_FILE` | `sessions/sessions.json` | مانیفست محلی سشن‌ها |
+| `SEARCH_SESSIONS_DIR` | `sessions` | پوشهٔ محلی `*.token` |
 | `SEARCH_MAX_PAGES` | `5` | سقف صفحه‌ها برای هر سشن |
 | `SEARCH_MAX_RESULTS` | `200` | سقف نتایج ذخیره‌شده برای هر جست‌وجو |
 | `SEARCH_PAGE_SIZE` | `10` | تعداد نتیجه در هر صفحهٔ بات |
 | `SEARCH_TIMEOUT` / `SEARCH_CONCURRENCY` | `20` / `4` | تایم‌اوت و هم‌زمانی سشن‌ها |
 | `SEARCH_LINK_TEMPLATE` | `https://ble.ir/{nick}/{rid}/{date}` | لینک پیام‌های کانال/گروه عمومی |
 | `SEARCH_PRIVATE_LINK_TEMPLATE` | `https://ble.ir/c/{peer_id}/{rid}/{date}` | لینک پیام‌های بدون یوزرنیم |
-| `SEARCH_FALLBACK_ENV_FILE` | `../03-collection/.env` | توکن fallback در صورت نبود سشن |
 | `INITIAL_COINS` | `10` | سکهٔ اولیهٔ هر کاربر |
 | `LOG_LEVEL` | `INFO` | سطح لاگ |
 | `LOG_FILE` | `logs/stalker-bot.log` | فایل لاگ چرخشی |
@@ -358,44 +357,35 @@ python -m unittest discover -s tests -v
 python -m compileall -q stalker_bot tests
 ```
 
-پوشش: دیتابیس و نسخه‌ها، منوهای کاربر/مدیر، `/start` عادی و مدیر، ویرایش پیام با پیش‌نمایش، تغییر وضعیت قابلیت، جایگزینی استیکر، جست‌وجوی کاربر، ساخت URL/پیلود و سرویس‌های فاز ۰۲/۰۳. هیچ تستی به شبکه یا توکن واقعی نیاز ندارد.
+پوشش: دیتابیس و نسخه‌ها، منوهای کاربر/مدیر، `/start` عادی و مدیر، ویرایش پیام با پیش‌نمایش، تغییر وضعیت قابلیت، جایگزینی استیکر، جست‌وجوی کاربر، ساخت URL/پیلود، اجرای زندهٔ استاک و رفتار حذف/جایگزینی پیام‌ها. هیچ تستی به شبکه یا توکن واقعی نیاز ندارد.
 
-## 🕵️ گزارش استاک با رضایت ثبت‌شده
+## 🕵️ گزارش استاک زنده
 
-دکمهٔ «🕵️‍♂️ استاک» به منوی کاربر اضافه شده است. بات پنج روش ورود دارد: یوزرنیم، فوروارد، تستی، شناسهٔ عددی و بازگشت. گزارش از خروجی‌های محلی فاز ۰۲ و ۰۳ ساخته می‌شود؛ این نسخه هنگام کلیک، سشن جدیدی باز نمی‌کند و جمع‌آوری زنده را اجرا نمی‌کند.
+دکمهٔ «🕵️‍♂️ استاک» به منوی کاربر اضافه شده است. بات پنج روش ورود دارد: یوزرنیم، فوروارد، تستی، شناسهٔ عددی و بازگشت. با دریافت شناسه، بات ابتدا استیکر موفقیت را می‌فرستد، سپس پروفایل و گروه‌های مشترک را از بله می‌گیرد و پیام‌های هدف را در آن گروه‌ها جمع‌آوری می‌کند. نتیجهٔ نهایی از همین دادهٔ زنده ساخته می‌شود.
 
 مدیران همین بخش را از دکمهٔ **«🕵️‍♂️ گزارش استاک مجاز»** در پنل مدیریت هم در دسترس دارند. دکمه‌های «بازگشت» در جریان استاک برای مدیر به پنل مدیریت و برای کاربر عادی به منوی قابلیت‌ها برمی‌گردند.
 
-### ثبت رضایت هدف
+### ورود و دسترسی
 
-پیش از استفاده، فایل محلی `state/consented_targets.txt` را بساز. هر خط یک شناسهٔ دقیق و مجاز باشد؛ برای نمونه فقط از دادهٔ ساختگی زیر در مستندات استفاده شده است:
-
-```text
-sample_user_01
-123456789
-# lines beginning with # are ignored
-```
-
-برای ورود با یوزرنیم، همان یوزرنیم نرمال‌شده را ثبت کن. برای ورود عددی، شناسهٔ عددی را نیز ثبت کن. فایل در `state/` قرار دارد و به Git اضافه نمی‌شود. اگر شناسه در این فهرست نباشد، گزارش ساخته نمی‌شود. درخواست‌کننده هم باید مدیر بات یا یکی از شناسه‌های `STALK_ALLOWED_USER_IDS` باشد؛ فهرست خالی یعنی فقط مدیران. نمایش گزارش فقط در گفت‌وگوی خصوصی بات مجاز است.
+هیچ چک فهرست رضایت یا فهرست درخواست‌کنندهٔ ویژه‌ای وجود ندارد؛ هر کاربر غیرمسدود می‌تواند از منوی اصلی استاک را انتخاب کند. نمایش گزارش فقط در گفت‌وگوی خصوصی بات مجاز است. بات برای اجرای زنده به همان سشن‌های کاربری بخش جست‌وجو نیاز دارد و مستقیماً با RPCهای بله کار می‌کند؛ هیچ فایل یا ماژولی از فازهای دیگر خوانده نمی‌شود.
 
 ### منابع و تنظیمات
 
 | تنظیم | پیش‌فرض | کاربرد |
 |---|---|---|
-| `STALK_PHASE2_FILE` | `../02-common-groups/output/common_groups.json` | فهرست گروه‌های مشترک |
-| `STALK_PHASE3_DIR` | `../03-collection/output/messages` | خروجی JSON پیام‌های هر هدف |
-| `STALK_CONSENT_FILE` | `state/consented_targets.txt` | فهرست شناسه‌های دارای رضایت |
 | `STALK_PAGE_SIZE` | `6` | تعداد گروه/پیام در هر صفحه (۱ تا ۲۰) |
-| `STALK_ALLOWED_USER_IDS` | خالی | شناسه‌های درخواست‌کنندهٔ مجاز؛ مدیران `ADMIN_IDS` همواره مجازند |
+| `STALK_MAX_PAGES` | `10` | سقف صفحه‌های جمع‌آوری برای هر گروه |
+| `STALK_MAX_MESSAGES` | `0` | سقف پیام هر گروه (۰ = بدون سقف) |
+| `STALK_TIMEOUT` | `20` | تایم‌اوت RPCهای استاک |
 
-پنل عمیق، آمار انواع پیام، صفحه‌بندی گروه‌ها و پیام‌ها، گروه‌های مشترک، گروه‌های پرتکرار و خروجی CSV/JSON/HTML/TXT از داده‌های موجود ساخته می‌شوند. فایل خروجی فقط در `state/stalk_exports/` نوشته و برای همان درخواست‌کننده ارسال می‌شود.
+پنل عمیق، آمار انواع پیام، صفحه‌بندی گروه‌ها و پیام‌ها، گروه‌های مشترک، گروه‌های پرتکرار و خروجی CSV/JSON/HTML/TXT از دادهٔ زندهٔ جمع‌آوری‌شده ساخته می‌شوند. فایل خروجی فقط در `state/stalk_exports/` نوشته و برای همان درخواست‌کننده ارسال می‌شود.
 
 ### قابلیت‌های نیازمند فاز تکمیلی
 
-- اجرای خودکار فازهای ۰۲ و ۰۳ از داخل بات و هماهنگ‌سازی چند سشن: هنوز به این نسخه متصل نشده است؛ گزارش فعلی به خروجی‌های از پیش تولیدشده نیاز دارد.
-- استخراج واکنش‌ها و فهرست دوستان: دادهٔ ساختاریافتهٔ قابل اتکا در خروجی‌های فعلی وجود ندارد و دکمه‌ها پیام «به‌زودی» نشان می‌دهند.
-- تشخیص کانال‌ها: در خروجی فاز ۰۲/۰۳ فعلی تفکیک قابل اتکای عضویت کانال وجود ندارد و فعلاً غیرفعال است.
-- لینک مستقیم پیام: از الگوی لینک عمومی/خصوصی تنظیم‌شده در جست‌وجوی بات و شناسه‌های واقعی گروه/پیام ساخته می‌شود؛ قالب لینک باید با قرارداد فعلی بله سازگار باشد.
+- هماهنگ‌سازی چندسشنی برای اجرای هم‌زمان استاک: فعلاً هر درخواست با یک سشن سالم اجرا می‌شود و در صورت خطا سشن بعدی امتحان می‌شود.
+- استخراج واکنش‌ها و فهرست دوستان: هنوز پیاده‌سازی نشده و دکمه‌ها پیام «به‌زودی» نشان می‌دهند.
+- تشخیص کانال‌ها: هنوز پیاده‌سازی نشده و فعلاً غیرفعال است.
+- لینک مستقیم پیام: هنگام جمع‌آوری برای هر پیام ساخته می‌شود؛ قالب لینک با `SEARCH_LINK_TEMPLATE` و `SEARCH_PRIVATE_LINK_TEMPLATE` قابل تنظیم است.
 - بازکردن پنجرهٔ اشتراک‌گذاری بومی بله: Bot API فعلی چنین کنترل کلاینتی را ارائه نمی‌کند؛ بات خلاصهٔ قابل کپی گزارش را می‌فرستد.
 - دریافت فرستنده از فوروارد: فقط وقتی کلاینت بله فرادادهٔ فرستندهٔ اصلی را همراه فوروارد ارسال کند ممکن است؛ فوروارد ناشناس پذیرفته نمی‌شود.
 
@@ -404,10 +394,12 @@ sample_user_01
 - `BOT_TOKEN` فقط در `.env` یا environment؛ در لاگ/پاسخ/README نمی‌آید.
 - `state/`، `data/`، `_notes/`، `_backup/` و `logs/` در `.gitignore` هستند.
 - دیتابیس محلی فقط شناسه/نام کاربر، وضعیت مسدودیت و متن‌های مدیریتی را نگه می‌دارد و در گیت نیست.
-- ورودی آیدی اعتبارسنجی و نرمال‌سازی می‌شود؛ هر درخواست باید شناسهٔ هدف را در `STALK_CONSENT_FILE` داشته باشد.
-- گزارش‌ها فقط از خروجی‌های محلی فاز ۰۲/۰۳ خوانده می‌شوند و گزارش در حافظه به شناسهٔ درخواست‌کننده متصل است.
+- ورودی آیدی اعتبارسنجی و نرمال‌سازی می‌شود؛ اطلاعات از RPCهای بله و با سشن کاربری همان بات خوانده می‌شود.
+- گزارش در حافظه به شناسهٔ درخواست‌کننده متصل است و خروجی فقط برای همان درخواست‌کننده ارسال می‌شود.
+- توکن‌های سشن فقط از `.env` یا پوشهٔ محلی `sessions/` خوانده می‌شوند و در گیت نیستند.
+- پیام‌های منو حذف نمی‌شوند؛ فقط صفحه‌های متوالی نتیجهٔ جست‌وجو/صفحه‌بندی استاک با پیام قبلی جایگزین می‌شوند.
+- ارسال نتایج استاک با `protect_content` انجام می‌شود تا در صورت پشتیبانی بله، کپی/اسکرین‌شات محدود شود؛ در صورت رد شدن توسط API، بات بدون این پارامتر دوباره تلاش می‌کند.
 - فایل‌های خروجی در `state/stalk_exports/` قرار می‌گیرند؛ `state/`، `data/`، `logs/` و `sessions/` در `.gitignore` هستند.
-- پیش از ثبت رضایت، جمع‌آوری و نمایش اطلاعات باید در محدودهٔ مجوز صاحب حساب و دسترسی واقعی سشن انجام شده باشد.
 
 ## 🇬🇧 English Overview
 
@@ -431,13 +423,15 @@ relevance and activity, and renders up to 10 linked results per page. Every line
 the nine type emojis (group, channel, bot, photo, video, text, web, audio, chat); filter buttons for
 all nine types and first/prev/next/last page arrows sit under the message. Search result state is
 memory-only; each search costs one coin from the user's balance. User session tokens are read from
-`SEARCH_TOKEN`, a token file, the Phase 04/05 session manifest, `*.token` folders, or the local
-Phase 03 `BALE_TOKEN` fallback; none of them are ever logged or committed.
+`SEARCH_TOKEN`, a token file, the local session manifest, or `*.token` folders inside the bot's own
+`sessions/` directory; none of them are ever logged or committed.
 
-The consent-scoped stalk report UI reads existing Phase 02 common-group and Phase 03 per-target
-message exports. It requires an exact identifier in the private `state/consented_targets.txt` registry,
-then provides type summaries, group/message pagination and CSV/JSON/HTML/TXT exports. Live collection,
-reactions, friends and channel membership remain follow-up work.
+The stalk report runs live: after receiving an identifier, it sends the success sticker, resolves the
+target profile, fetches mutual groups, collects the target's messages from each group with Bale
+search/history RPCs, and renders the result. It uses no exports from other phases and no consent or
+requester allowlist; reports are shown only in private chat. Each message includes its extracted
+link. Stalk messages request `protect_content` where the Bale Bot API supports it. Reactions, friends
+and channel membership remain follow-up work.
 
 No GIF is sent by the bot in this version; only the Wellcome sticker is user-facing. Sticker delivery
 uses **stored `file_id`s**; raw PNG/WEBP uploads, `sendDocument` and `sendPhoto` were tested and

@@ -175,6 +175,7 @@ def build_target_payload(
         exported.append({
             "group_id": group_id,
             "title": str(group.get("title") or ""),
+            "username": str(group.get("username") or "").strip().lstrip("@"),
             "status": str(group.get("status") or "unknown"),
             "reason_code": group.get("reason_code"),
             "truncated": bool(group.get("truncated")),

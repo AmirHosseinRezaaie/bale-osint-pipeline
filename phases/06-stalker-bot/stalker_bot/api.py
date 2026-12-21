@@ -67,12 +67,15 @@ class BaleBotAPI:
 
     def send_message(self, chat_id: int | str, text: str,
                      reply_markup: dict[str, Any] | None = None,
-                     parse_mode: str | None = None) -> Any:
+                     parse_mode: str | None = None,
+                     protect_content: bool = False) -> Any:
         data: dict[str, Any] = {"chat_id": chat_id, "text": text}
         if reply_markup:
             data["reply_markup"] = json.dumps(reply_markup, ensure_ascii=False)
         if parse_mode:
             data["parse_mode"] = parse_mode
+        if protect_content:
+            data["protect_content"] = "true"
         return self._post("sendMessage", data=data)
 
     def answer_callback_query(self, callback_query_id: str, text: str | None = None) -> Any:

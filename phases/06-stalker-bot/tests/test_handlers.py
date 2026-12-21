@@ -1,5 +1,4 @@
 import logging
-import json
 import sys
 import tempfile
 import unittest
@@ -11,6 +10,7 @@ from stalker_bot.assets import load_assets
 from stalker_bot.config import ASSETS_DIR, Settings
 from stalker_bot.handlers import BotHandlers
 from stalker_bot.search import SearchHit, SearchOutcome
+from stalker_bot.stalk import build_report
 from stalker_bot.storage import Storage
 
 
@@ -23,12 +23,14 @@ class FakeAPI:
         self.documents = []
         self.next_id = 1
 
-    def send_message(self, chat_id, text, reply_markup=None, parse_mode=None):
+    def send_message(self, chat_id, text, reply_markup=None, parse_mode=None,
+                     protect_content=False):
         message_id = self.next_id
         self.next_id += 1
         self.messages.append({
             "chat_id": chat_id, "text": text,
             "reply_markup": reply_markup, "parse_mode": parse_mode,
+            "protect_content": protect_content,
             "message_id": message_id,
         })
         return {"message_id": message_id}
@@ -59,6 +61,21 @@ class FakeSearch:
         return self.outcome or SearchOutcome(hits=[], sessions_ok=1)
 
 
+class FakeStalk:
+    def __init__(self, report=None, error=None):
+        self.report = report
+        self.error = error
+        self.identifiers = []
+
+    def collect(self, identifier):
+        self.identifiers.append(identifier)
+        if self.error:
+            raise self.error
+        if self.report is None:
+            raise RuntimeError("No fake stalk report configured")
+        return self.report
+
+
 def make_hit(rid=1, category="photo", types=("photo", "channel"), text="سلام دنیا"):
     return SearchHit(
         rid=rid, date=200, peer_type=2, peer_id=5, peer_kind="channel",
@@ -75,32 +92,27 @@ class HandlerTests(unittest.TestCase):
         self.db = Storage(Path(self.temp.name) / "bot.db")
         self.db.set_media("sticker", "welcome", "welcome-file-id")
         self.db.set_media("sticker", "success", "success-file-id")
-        phase2 = Path(self.temp.name) / "phase2.json"
-        phase3_dir = Path(self.temp.name) / "messages"
-        phase3_dir.mkdir()
-        consent = Path(self.temp.name) / "consented_targets.txt"
-        consent.write_text("sample_target\n123456\n", encoding="utf-8")
-        phase2.write_text(json.dumps({"results": [{"username": "sample_target", "result": {
-            "groups": [{"group_id": 1, "title": "Sample room", "username": "sample_room"}]
-        }}]}), encoding="utf-8")
-        (phase3_dir / "sample_target.json").write_text(json.dumps({
-            "target": {"uid": "123456", "username": "sample_target"},
-            "groups": [{"group_id": 1, "title": "Sample room", "username": "sample_room",
-                        "collected": 1, "messages": [{"rid": 9, "date": 100, "kind": "text", "text": "sample message"}]}]
-        }), encoding="utf-8")
+        self.stalk_report = build_report(
+            identifier="sample_target",
+            username="sample_target",
+            uid="123456",
+            groups=[{"group_id": 1, "title": "Sample room", "username": "sample_room"}],
+            messages=[{
+                "rid": 9, "date": 100, "kind": "text",
+                "text": "sample message", "group_id": 1,
+            }],
+        )
+        self.stalk_service = FakeStalk(self.stalk_report)
         self.settings = Settings(
             admin_ids=(42,),
             support_id="@sample_support",
             channel_url="https://ble.ir/sample_channel",
-            stalk_phase2_file=phase2,
-            stalk_phase3_dir=phase3_dir,
-            stalk_consent_file=consent,
-            stalk_allowed_user_ids=(100,),
         )
         self.handlers = BotHandlers(
             self.api, load_assets(ASSETS_DIR),
             logging.getLogger(f"handler-test-{id(self)}"),
             storage=self.db, settings=self.settings,
+            stalk_service=self.stalk_service,
         )
 
     def tearDown(self):
@@ -112,9 +124,12 @@ class HandlerTests(unittest.TestCase):
                             "from": {"id": user_id, "first_name": "Sample", "username": "sample"},
                             "text": text}}
 
-    def _callback(self, data, user_id=100, chat_id=7):
+    def _callback(self, data, user_id=100, chat_id=7, message_id=None):
+        message = {"chat": {"id": chat_id, "type": "private"}}
+        if message_id is not None:
+            message["message_id"] = message_id
         return {"callback_query": {"id": "cb", "data": data,
-                                   "message": {"chat": {"id": chat_id, "type": "private"}},
+                                   "message": message,
                                    "from": {"id": user_id, "first_name": "Sample"}}}
 
     def test_regular_start_sends_welcome_sticker_text_and_menu(self):
@@ -227,6 +242,24 @@ class HandlerTests(unittest.TestCase):
         self.handlers.handle_update(self._callback(f"sr:{session_id}:1:photo"))
         self.assertIn("فیلتر: تصویر", self.api.messages[-1]["text"])
 
+    def test_search_page_replacement_deletes_only_the_previous_page(self):
+        hits = [
+            make_hit(rid=index, category="photo", types=("photo", "channel"), text=f"item {index}")
+            for index in range(1, 13)
+        ]
+        self.handlers.search_engine = FakeSearch(SearchOutcome(hits=hits, sessions_ok=1))
+        self.handlers.handle_update(self._message("🔍 جست‌وجوی جدید"))
+        intro_id = self.api.messages[-1]["message_id"]
+        self.handlers.handle_update(self._message("عکس"))
+        session_id = next(iter(self.handlers.search_sessions))
+        page_id = self.api.messages[-1]["message_id"]
+        self.assertEqual(self.api.deleted, [])
+        self.handlers.handle_update(
+            self._callback(f"sr:{session_id}:2:all", message_id=page_id)
+        )
+        self.assertIn(page_id, self.api.deleted)
+        self.assertNotIn(intro_id, self.api.deleted)
+
     def test_search_error_does_not_charge_coin(self):
         self.handlers.search_engine = FakeSearch(error=RuntimeError("boom"))
         self.handlers.handle_update(self._message("🔍 جست‌وجوی جدید"))
@@ -238,12 +271,12 @@ class HandlerTests(unittest.TestCase):
         self.handlers.handle_update(self._message("💬 مدیریت پیام‌ها", user_id=42))
         self.assertIn("مدیریت پیام‌های بات", self.api.messages[0]["text"])
 
-    def test_reply_keyboard_navigation_keeps_root_and_replaces_submenu(self):
+    def test_reply_keyboard_navigation_keeps_menu_messages(self):
         self.handlers.handle_update(self._message("/start"))
         self.handlers.handle_update(self._message("🔍 جست‌وجوی جدید"))
         self.assertEqual(self.api.deleted, [])
         self.handlers.handle_update(self._message("📂 آرشیو جست‌وجوها"))
-        self.assertEqual(self.api.deleted, [2])
+        self.assertEqual(self.api.deleted, [])
 
     def test_blocked_user_is_denied(self):
         self.db.touch_user(100, "sample", "Sample")
@@ -251,7 +284,7 @@ class HandlerTests(unittest.TestCase):
         self.handlers.handle_update(self._message("/start", user_id=100))
         self.assertIn("مسدود", self.api.messages[0]["text"])
 
-    def test_stalk_menu_and_consent_scoped_report_flow(self):
+    def test_stalk_menu_and_report_flow(self):
         self.handlers.handle_update(self._message("🕵️‍♂️ استاک"))
         self.assertIn("یکی از گزینه‌های زیر", self.api.messages[-1]["text"])
         callbacks = [button["callback_data"] for row in self.api.messages[-1]["reply_markup"]["inline_keyboard"] for button in row]
@@ -280,21 +313,57 @@ class HandlerTests(unittest.TestCase):
         self.handlers.handle_update(self._callback(f"st:share:{report_id}"))
         self.assertIn("خلاصه", self.api.messages[-1]["text"])
 
-    def test_stalk_numeric_id_mode_uses_existing_export(self):
+    def test_stalk_menu_message_stays_after_selecting_a_mode(self):
+        self.handlers.handle_update(self._message("🕵️‍♂️ استاک"))
+        menu_id = self.api.messages[-1]["message_id"]
+        self.handlers.handle_update(
+            self._callback("st:mode:username", message_id=menu_id)
+        )
+        self.assertNotIn(menu_id, self.api.deleted)
+        self.assertIn("یوزرنیم", self.api.messages[-1]["text"])
+
+    def test_stalk_result_message_requests_no_copy_protection(self):
+        self.handlers.handle_update(self._callback("st:mode:username"))
+        self.handlers.handle_update(self._message("sample_target"))
+        self.assertTrue(self.api.messages[-1]["protect_content"])
+
+    def test_stalk_pagination_replaces_only_the_previous_page(self):
+        messages = [
+            {"rid": index, "date": 100 + index, "kind": "text",
+             "text": f"message {index}", "group_id": 1}
+            for index in range(1, 21)
+        ]
+        self.stalk_service.report = build_report(
+            identifier="sample_target", username="sample_target", uid="123456",
+            groups=[{"group_id": 1, "title": "Sample room", "username": "sample_room"}],
+            messages=messages,
+        )
+        self.handlers.handle_update(self._callback("st:mode:username"))
+        self.handlers.handle_update(self._message("sample_target"))
+        report_id = next(iter(self.handlers.stalk_reports))
+        self.handlers.handle_update(self._callback(f"st:messages:{report_id}:1:all"))
+        page_id = self.api.messages[-1]["message_id"]
+        self.assertIn("صفحه: 1", self.api.messages[-1]["text"])
+        self.assertEqual(self.api.deleted, [])
+        self.handlers.handle_update(
+            self._callback(f"st:messages:{report_id}:2:all", message_id=page_id)
+        )
+        self.assertIn(page_id, self.api.deleted)
+        self.assertIn("صفحه: 2", self.api.messages[-1]["text"])
+
+    def test_stalk_numeric_id_mode_uses_live_service(self):
         self.handlers.handle_update(self._callback("st:mode:uid"))
         self.handlers.handle_update(self._message("123456"))
         self.assertIn("ردپاهای سطحی", self.api.messages[-1]["text"])
 
-    def test_stalk_rejects_target_without_consent(self):
+    def test_stalk_collects_report_without_consent_registry(self):
         self.handlers.handle_update(self._callback("st:mode:username"))
-        self.handlers.handle_update(self._message("@unknown_target"))
-        self.assertIn("رضایت", self.api.messages[-1]["text"])
-        self.assertEqual(self.handlers.stalk_reports, {})
+        self.handlers.handle_update(self._message("sample_target"))
+        self.assertIn("ردپاهای سطحی", self.api.messages[-1]["text"])
 
-    def test_stalk_denies_requester_outside_allowlist(self):
+    def test_stalk_menu_is_open_to_regular_users(self):
         self.handlers.handle_update(self._message("🕵️‍♂️ استاک", user_id=101))
-        self.assertIn("دسترسی", self.api.messages[-1]["text"])
-        self.assertNotIn(101, self.handlers.stalk_state)
+        self.assertIn("یکی از گزینه‌های زیر", self.api.messages[-1]["text"])
 
     def test_stalk_is_private_chat_only(self):
         update = self._message("🕵️‍♂️ استاک")

@@ -79,6 +79,16 @@ class StorageTests(unittest.TestCase):
         self.assertEqual(self.db.message("search"), MESSAGE_DEFAULTS["search"])
         self.assertEqual(self.db.feature("search")["status"], "ACTIVE")
 
+    def test_coming_soon_search_text_with_old_bold_is_migrated(self):
+        legacy = "🔍 **موتور جست‌وجو هنوز آماده نیست!**\n\n*The Hunt Hasn't Started Yet!*"
+        self.db.conn.execute(
+            "UPDATE bot_messages SET text = ? WHERE key = 'search'", (legacy,)
+        )
+        self.db.conn.commit()
+        self.db.close()
+        self.db = Storage(self.path)
+        self.assertEqual(self.db.message("search"), MESSAGE_DEFAULTS["search"])
+
 
 if __name__ == "__main__":
     unittest.main()

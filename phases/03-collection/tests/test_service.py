@@ -538,6 +538,15 @@ class MessageMappingTests(unittest.TestCase):
         self.assertEqual(record["text"], "hi")
         self.assertIsNone(record["reply_to_rid"])
         self.assertEqual((record["access_hash"], record["sender_access_hash"]), (77, 99))
+        self.assertEqual(record["link"], "https://ble.ir/c/5/1/2")
+
+    def test_search_message_record_uses_public_group_link(self):
+        hit = pb.T_U_34523(rid=1, date=2, senderId=3, content=pb.Message(
+            textMessage=pb.TextMessage(text="hi")))
+        record = message_from_search(
+            hit, 5, group_access_hash=77, group_username="@sample_room",
+        )
+        self.assertEqual(record["link"], "https://ble.ir/sample_room/1/2")
 
     def test_history_message_record_keeps_reply_and_edit(self):
         entry = pb.History(rid=1, date=2, senderUid=3)
@@ -549,6 +558,7 @@ class MessageMappingTests(unittest.TestCase):
         self.assertEqual(record["reply_to_rid"], 55)
         self.assertEqual(record["edited_at"], 1700000000000)
         self.assertEqual((record["access_hash"], record["sender_access_hash"]), (77, 99))
+        self.assertEqual(record["link"], "https://ble.ir/c/5/1/2")
 
 
 if __name__ == "__main__":

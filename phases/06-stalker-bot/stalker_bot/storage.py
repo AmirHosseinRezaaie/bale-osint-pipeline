@@ -155,7 +155,12 @@ class Storage:
             self._set_meta("search_feature_activated_v1", "1")
         # Replace only the untouched "coming soon" search text from older releases.
         row = self.conn.execute("SELECT text FROM bot_messages WHERE key = 'search'").fetchone()
-        if row is not None and str(row["text"]) == OLD_SEARCH_TEXT:
+        stored_search_text = str(row["text"]) if row is not None else ""
+        if (row is not None
+                and stored_search_text != MESSAGE_DEFAULTS["search"]
+                and (stored_search_text == OLD_SEARCH_TEXT
+                     or "موتور جست‌وجو هنوز آماده نیست" in stored_search_text
+                     or "The Hunt Hasn't Started Yet" in stored_search_text)):
             self.conn.execute(
                 "INSERT INTO bot_message_versions(key, text, admin_id, created_at) "
                 "VALUES ('search', ?, NULL, ?)",

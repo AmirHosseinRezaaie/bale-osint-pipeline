@@ -164,25 +164,25 @@ status: JOINED | ALREADY_MEMBER | DRY_RUN | JOIN_NOT_CONFIRMED | INVITE_REQUIRED
 ```text
 input:  Bale bot updates (long polling) + BOT_TOKEN + ADMIN_IDS/SUPPORT_ID/CHANNEL_URL
         + assets/stickers + local SQLite (messages/media/users/features/broadcasts)
-        + user-session tokens (env/manifest/folders) for global search
+        + user-session tokens (env/manifest/folders) for global search and live stalk
 output: user start (Wellcome sticker + text + feature menu), user feature menus
         + admin panel (messages/media/broadcast/features/users)
         + global search results (deduped, typed, linked, 10 per page)
-        + consent-scoped stalk report from existing Phase 02/03 JSON exports
+        + live stalk report (mutual groups + target messages via Bale RPC)
         + sendSticker with stored file_id (no user-facing GIF in this version)
-future: live Phase 02/03 orchestration, reactions, friends and channel membership
+future: reactions, friends and channel membership
 ```
 
 - توکن بات فقط از `.env`/environment خوانده می‌شود و در `repr`، لاگ و خطا چاپ نمی‌شود.
 - هر پیام با کلید ثابت در `bot_messages` و نسخهٔ قبلی در `bot_message_versions` ذخیره می‌شود.
 - رسانه‌ها در `bot_media` نگهداری می‌شوند؛ ارسال استیکر با `file_id` انجام می‌شود و آپلود خام استیکر پذیرفته نشد.
 - مدیران با `ADMIN_IDS` (عددی) شناخته می‌شوند و مستقل از `SUPPORT_ID` هستند.
-- منوی دائمی (reply keyboard) در باکس تایپ قرار می‌گیرد؛ هنگام ناوبری، پیام منوی قبلی با `deleteMessage` حذف می‌شود تا فقط یک منو روی صفحه بماند.
+- منوی دائمی (reply keyboard) در باکس تایپ قرار می‌گیرد؛ پیام‌های منو باقی می‌مانند و فقط صفحه‌های متوالی (نتیجهٔ جست‌وجو/صفحه‌بندی استاک) با `deleteMessage` جایگزین می‌شوند.
 - مدیریت رسانه هم استیکر و هم گیف را با `file_id` پوشش می‌دهد؛ ارسال گیف به کاربر در این نسخه غیرفعال است.
 - جست‌وجوی سراسری از `SearchMessages`/`SearchMessageMore` روی همهٔ توکن‌های کاربری استفاده می‌کند؛ نتایج در حافظه می‌مانند، با `(peer, rid)` یکتا و بر اساس ارتباط/تازگی مرتب می‌شوند. داده‌ای در دیتابیس ذخیره نمی‌شود.
-- گزارش استاک فقط از JSONهای محلی فاز ۰۲/۰۳ خوانده می‌شود؛ `STALK_CONSENT_FILE` باید شناسهٔ هدف را دقیقاً مجاز کرده باشد و درخواست‌کننده نیز باید در `ADMIN_IDS` یا `STALK_ALLOWED_USER_IDS` باشد.
+- گزارش استاک زنده و مستقل از فازهای دیگر است: `LiveStalkService` با سشن‌های کاربری خود بات پروفایل و گروه‌های مشترک را می‌گیرد و پیام‌های هدف را با `SearchMessages`/`LoadHistory` جمع می‌کند. چک رضایت و فهرست درخواست‌کننده برای استاک حذف شده و نمایش فقط در گفت‌وگوی خصوصی است.
 - گزارش‌ها به درخواست‌کنندهٔ سازنده متصل‌اند؛ خروجی‌های دانلود در `state/stalk_exports/` ساخته می‌شوند و فایل‌های `state/` در Git قرار نمی‌گیرند.
-- واکنش‌ها، دوستان، تشخیص کانال و اجرای زندهٔ جمع‌آوری هنوز در مسیر آینده‌اند؛ لینک پیام فقط از URL معتبر موجود در داده خوانده می‌شود.
+- واکنش‌ها، دوستان و تشخیص کانال هنوز در مسیر آینده‌اند؛ لینک مستقیم هر پیام هنگام جمع‌آوری استخراج می‌شود.
 - دارایی‌ها عمومی‌اند؛ `state/`، `data/`، `_notes/`، `_backup/`، `logs/` و `.env` خارج از گیت می‌مانند.
 - گیف‌ها در این نسخه ارسال نمی‌شوند؛ مدیریت آن‌ها برای نسخهٔ بعدی رزرو شده است.
 

@@ -49,7 +49,7 @@
 - لاگ فاز ۰۳ فقط `group_id`، روش، صفحه و شمارش‌ها را دارد؛ متن پیام، username و uid در آن نیست. checkpoint آن حاوی هدف/گروه‌های واقعی است و `output/` آن (JSON/JSONL/روش‌محور/raw) ignore می‌شود.
 - فاز ۰۴ هیچ توکنی نمی‌خواند؛ خروجی آن (`dispatch_plan.json`، `queues/`، `assignments.csv`) شامل شناسه/عنوان گروه است و `output/` آن ignore می‌شود.
 - فاز ۰۵ توکن هر سشن را فقط از `sessions/` می‌خواند و در هیچ لاگ، checkpoint، progress یا results نمی‌نویسد؛ `join_results.jsonl` و گزارش شکست‌ها بدون توکن‌اند.
-- فاز ۰۶ (Persian Stalker) توکن بات را فقط از `.env`/environment می‌خواند و آن را در `repr`، لاگ یا خطا چاپ نمی‌کند؛ `ADMIN_IDS` (عددی) از `SUPPORT_ID` جداست. توکن سشن‌های جست‌وجو از `SEARCH_TOKEN`، فایل توکن، مانیفست/پوشهٔ `sessions/` یا fallback محلی خوانده می‌شود و هرگز لاگ/کامیت نمی‌شود. دارایی‌های `assets/` عمومی‌اند و `_backup/`، `_notes/`، `state/`، `sessions/`، `data/` (SQLite شامل کاربران/پیام‌ها)، `logs/` و `.env` خارج از گیت می‌مانند.
+- فاز ۰۶ (Persian Stalker) توکن بات را فقط از `.env`/environment می‌خواند و آن را در `repr`، لاگ یا خطا چاپ نمی‌کند؛ `ADMIN_IDS` (عددی) از `SUPPORT_ID` جداست. توکن سشن‌های جست‌وجو و استاک فقط از `SEARCH_TOKEN`، فایل توکن، مانیفست یا پوشهٔ محلی `sessions/` همین بات خوانده می‌شود و هرگز لاگ/کامیت نمی‌شود. دارایی‌های `assets/` عمومی‌اند و `_backup/`، `_notes/`، `state/`، `sessions/`، `data/` (SQLite شامل کاربران/پیام‌ها)، `logs/` و `.env` خارج از گیت می‌مانند.
 
 ## چک‌لیست انتشار
 
@@ -85,7 +85,7 @@ git ls-files
 - فاز ۰۴ فقط `input/groups.sample.csv` و `input/sessions.sample.json` را allow می‌کند؛ نقشه، صف‌ها و مانیفست واقعی ignore می‌مانند.
 - فاز ۰۵ فقط `input/sessions.sample.json` را allow می‌کند؛ `sessions/*.token`، مانیفست واقعی و `output/` ignore می‌مانند.
 - فاز ۰۶ فقط کد، تست، README، `.env.example` و `assets/` را allow می‌کند؛ `_backup/`، `logs/`، `.env` و توکن بات ignore می‌مانند.
-- فاز ۰۶ گزارش استاک را فقط برای درخواست‌کنندگان `ADMIN_IDS`/`STALK_ALLOWED_USER_IDS` و اهداف ثبت‌شده در فایل خصوصی `STALK_CONSENT_FILE` می‌سازد؛ فایل رضایت و خروجی دانلود در `state/` نگهداری می‌شوند و نباید force-add شوند.
+- فاز ۰۶ گزارش استاک را زنده و مستقل از فازهای دیگر می‌سازد؛ نمایش آن فقط در گفت‌وگوی خصوصی است و خروجی دانلود در `state/` نگهداری می‌شود و نباید force-add شود. توکن‌های سشن فقط از `.env` یا `sessions/` محلی خوانده می‌شوند.
 - همیشه `git add <path>` استفاده کنید، نه `git add .`.
 
 ## واکنش به نشت

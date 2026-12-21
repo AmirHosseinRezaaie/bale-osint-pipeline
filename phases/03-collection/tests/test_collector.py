@@ -80,7 +80,7 @@ class CollectorTests(unittest.TestCase):
 
         async def fake(client, *, group_id, group_access_hash, sender_uid,
                        load_more_state=None, timeout=20.0, from_date=0,
-                       since_date=0, sender_access_hash=0):
+                       since_date=0, sender_access_hash=0, **kwargs):
             calls["search"] += 1
             return mapping[load_more_state]
 
@@ -91,7 +91,7 @@ class CollectorTests(unittest.TestCase):
 
         async def fake(client, *, group_id, group_access_hash, sender_uid,
                        before_date=None, limit=50, timeout=20.0, since_date=0,
-                       sender_access_hash=0):
+                       sender_access_hash=0, **kwargs):
             calls["history"] += 1
             return mapping[before_date]
 
@@ -170,7 +170,7 @@ class CollectorTests(unittest.TestCase):
         def pages_factory():
             async def fake(client, *, group_id, group_access_hash, sender_uid,
                            load_more_state=None, timeout=20.0, from_date=0,
-                           since_date=0, sender_access_hash=0):
+                           since_date=0, sender_access_hash=0, **kwargs):
                 self.calls["search"] += 1
                 return self._page([_message(group_id * 100 + 1, 10, group_id=group_id)])
             return fake

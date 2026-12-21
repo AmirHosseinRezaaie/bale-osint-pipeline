@@ -207,8 +207,6 @@ def _manifest_tokens(settings: Settings) -> list[tuple[str, str]]:
     candidates = [
         settings.search_sessions_dir,
         settings.search_sessions_dir.parent,
-        settings.local_sessions_dir,
-        settings.local_sessions_dir.parent,
     ]
     found: list[tuple[str, str]] = []
     for index, item in enumerate(raw_sessions, 1):
@@ -265,24 +263,6 @@ def _tokens_file_tokens(settings: Settings) -> list[tuple[str, str]]:
     return out
 
 
-def _fallback_env_token(settings: Settings) -> list[tuple[str, str]]:
-    path = settings.search_fallback_env_file
-    if path is None or not Path(path).is_file():
-        return []
-    try:
-        lines = Path(path).read_text(encoding="utf-8-sig").splitlines()
-    except (OSError, UnicodeError):
-        return []
-    for line in lines:
-        stripped = line.strip()
-        if stripped.startswith("#") or "=" not in stripped:
-            continue
-        key, value = stripped.split("=", 1)
-        if key.strip() == "BALE_TOKEN" and value.strip().strip("\"'"):
-            return [("fallback-env", value.strip().strip("\"'"))]
-    return []
-
-
 def load_search_tokens(settings: Settings) -> list[SessionToken]:
     """Collect unique user tokens from env, manifest, token file and folders."""
     raw: list[tuple[str, str]] = []
@@ -291,9 +271,6 @@ def load_search_tokens(settings: Settings) -> list[SessionToken]:
     raw.extend(_tokens_file_tokens(settings))
     raw.extend(_manifest_tokens(settings))
     raw.extend(_directory_tokens(settings.search_sessions_dir, "sessions"))
-    raw.extend(_directory_tokens(settings.local_sessions_dir, "local"))
-    if not raw:
-        raw.extend(_fallback_env_token(settings))
 
     unique: list[SessionToken] = []
     seen: set[str] = set()

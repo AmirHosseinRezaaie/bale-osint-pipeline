@@ -65,13 +65,13 @@ class AdminPanel:
         self.stop_events: dict[int, threading.Event] = {}
         self.last_messages: dict[int | str, int] = {}
         self.media_messages: dict[int | str, int] = {}
+        self.replace_messages: set[tuple[Any, int]] = set()
 
     # ------------------------------------------------------------------ #
     # Entry
     # ------------------------------------------------------------------ #
 
     def send_home(self, chat_id: int | str) -> None:
-        self._delete_last(chat_id)
         self._delete_media_message(chat_id)
         text = ADMIN_HOME_TEXT
         if MENU_HINT not in text:
@@ -81,7 +81,7 @@ class AdminPanel:
 
     def handle_callback(self, chat_id: int | str, user_id: int, data: str) -> None:
         try:
-            self._delete_last(chat_id)
+            self._delete_replace_last(chat_id)
             self._delete_media_message(chat_id)
             self._route(chat_id, user_id, data.split(":"))
         except BotAPIError as exc:
@@ -447,7 +447,8 @@ class AdminPanel:
         text = f"👥 فهرست کاربران\n\nصفحه {page + 1} از {max(1, (total + limit - 1) // limit)}\n"
         for user in users:
             text += f"\n{user.get('first_name') or user.get('username') or 'کاربر'}\nID: {user['user_id']}\n"
-        self._say(chat_id, text, users_list_keyboard(users, page, page > 0, (page + 1) * limit < total))
+        self._say(chat_id, text, users_list_keyboard(users, page, page > 0, (page + 1) * limit < total),
+                  replace=True)
 
     def _list_blocked(self, chat_id: int | str, page: int) -> None:
         users = self.db.blocked_users(page * 5, 5)
@@ -455,7 +456,7 @@ class AdminPanel:
             self._say(chat_id, "کاربر مسدودشده‌ای وجود ندارد.", admin_users_keyboard())
             return
         self._say(chat_id, "🚫 فهرست کاربران مسدودشده",
-                  users_list_keyboard(users, page, page > 0, len(users) == 5))
+                  users_list_keyboard(users, page, page > 0, len(users) == 5), replace=True)
 
     def _user_action(self, chat_id: int | str, user_id: int, parts: list[str]) -> None:
         action = parts[0]
@@ -656,7 +657,7 @@ class AdminPanel:
     # ------------------------------------------------------------------ #
 
     def _say(self, chat_id: int | str, text: str,
-             keyboard: dict[str, Any] | None = None) -> None:
+             keyboard: dict[str, Any] | None = None, *, replace: bool = False) -> None:
         try:
             result = self.api.send_message(
                 chat_id, text, reply_markup=keyboard, parse_mode="Markdown")
@@ -664,10 +665,20 @@ class AdminPanel:
             result = self.api.send_message(chat_id, text, reply_markup=keyboard)
         if isinstance(result, dict) and isinstance(result.get("message_id"), int):
             self.last_messages[chat_id] = result["message_id"]
+            if replace:
+                self.replace_messages.add((chat_id, result["message_id"]))
 
     def _delete_last(self, chat_id: int | str) -> None:
         message_id = self.last_messages.pop(chat_id, None)
         if message_id:
+            self.api.delete_message(chat_id, message_id)
+
+    def _delete_replace_last(self, chat_id: int | str) -> None:
+        message_id = self.last_messages.get(chat_id)
+        key = (chat_id, message_id) if isinstance(message_id, int) else None
+        if key in self.replace_messages:
+            self.last_messages.pop(chat_id, None)
+            self.replace_messages.discard(key)
             self.api.delete_message(chat_id, message_id)
 
     def _remember_media(self, chat_id: int | str, result: Any) -> None:

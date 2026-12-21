@@ -219,7 +219,18 @@ class Checkpoint:
     ) -> None:
         expected = {group.group_id: group for group in source.groups_for(username)}
         saved = {int(item.get("group_id", 0) or 0): item for item in target.get("groups", [])}
+        changed = False
+        for group_id, ref in expected.items():
+            existing = saved.get(group_id)
+            if existing is None:
+                continue
+            for key, value in (("username", ref.username), ("title", ref.title)):
+                if value and existing.get(key) != value:
+                    existing[key] = value
+                    changed = True
         if set(expected) == set(saved):
+            if changed:
+                target["updated_at"] = _now()
             return
         if not allow_input_change:
             raise CheckpointError(
@@ -294,6 +305,7 @@ class Checkpoint:
         return {
             "group_id": group.group_id,
             "title": group.title,
+            "username": group.username,
             "access_hash": group.access_hash,
             "members_count": group.members_count,
             "is_member": group.is_member,

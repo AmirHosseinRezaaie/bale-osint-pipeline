@@ -33,11 +33,11 @@ from .search import (
     render_search_page,
     safe_keyword,
 )
+from .live import LiveStalkService
 from .storage import Storage
 from .stalk import (
     StalkDataError,
     StalkReport,
-    StalkReportService,
     export_report,
     render_deep,
     render_groups,
@@ -57,6 +57,7 @@ class BotHandlers:
         storage: Storage,
         settings: Settings,
         search_engine: SearchEngine | None = None,
+        stalk_service: Any | None = None,
     ):
         self.api = api
         self.assets = assets
@@ -65,12 +66,11 @@ class BotHandlers:
         self.settings = settings
         self.admin = AdminPanel(api, assets, storage, settings, logger)
         self.last_messages: dict[int | str, int] = {}
+        self.replace_messages: set[tuple[Any, int]] = set()
         self.search_engine = search_engine or SearchEngine(settings, logger)
         self.search_state: dict[int, dict[str, Any]] = {}
         self.search_sessions: dict[str, dict[str, Any]] = {}
-        self.stalk_service = StalkReportService(
-            settings.stalk_phase2_file, settings.stalk_phase3_dir, settings.stalk_consent_file,
-            settings.search_link_template, settings.search_private_link_template)
+        self.stalk_service = stalk_service or LiveStalkService(settings, logger)
         self.stalk_state: dict[int, dict[str, str]] = {}
         self.stalk_reports: dict[str, dict[str, Any]] = {}
 
@@ -125,19 +125,16 @@ class BotHandlers:
         if command == "/start" or text.casefold() in {"شروع مجدد", "start"}:
             self.search_state.pop(user_id, None)
             self.stalk_state.pop(user_id, None)
-            self._delete_last(chat_id)
             self.send_user_start(chat_id)
             return
         if command == "/help":
             self.search_state.pop(user_id, None)
             self.stalk_state.pop(user_id, None)
-            self._delete_last(chat_id)
             self._send_help(chat_id)
             return
         if text in USER_REPLY_ACTIONS:
             self.search_state.pop(user_id, None)
             self.stalk_state.pop(user_id, None)
-            self._delete_last(chat_id)
             action = USER_REPLY_ACTIONS[text]
             if action == "feat:stalk" and str((message.get("chat") or {}).get("type") or "private") != "private":
                 self._say(chat_id, "گزارش استاک فقط در گفت‌وگوی خصوصی بات قابل مشاهده است.", user_reply_keyboard())
@@ -249,7 +246,6 @@ class BotHandlers:
             text = self.db.message("search_not_enough")
             self._say(chat_id, text, search_intro_keyboard())
             return
-        self._delete_last(chat_id)
         self.search_state[user_id] = {"stage": "await_keyword"}
         self._say(chat_id, self.db.message("search"), search_intro_keyboard())
 
@@ -269,7 +265,6 @@ class BotHandlers:
             self._say(chat_id, self.db.message("search_not_enough"), search_intro_keyboard())
             return
 
-        self._delete_last(chat_id)
         self._send_state_sticker(chat_id, "search")
         try:
             outcome = self.search_engine.search(keyword)
@@ -320,7 +315,7 @@ class BotHandlers:
             page=current, pages=pages, filter_key=filter_key, total=len(filtered),
         )
         keyboard = search_results_keyboard(session_id, current, pages, filter_key)
-        self._say(chat_id, text, keyboard)
+        self._say(chat_id, text, keyboard, replace=True)
 
     def _handle_search_callback(self, chat_id: int | str, user_id: int, data: str) -> None:
         parts = data.split(":")
@@ -344,14 +339,10 @@ class BotHandlers:
         self._render_search_page(chat_id, session_id, page, filter_key)
 
     # ------------------------------------------------------------------ #
-    # Consent-scoped stalk reports (Phase 02/03 local exports)
+    # Stalk reports (live Phase 02/03 RPC flow)
     # ------------------------------------------------------------------ #
 
     def _start_stalk(self, chat_id: int | str, user_id: int) -> None:
-        allowed_requesters = set(self.settings.admin_ids) | set(self.settings.stalk_allowed_user_ids)
-        if user_id not in allowed_requesters:
-            self._say(chat_id, "دسترسی به گزارش استاک برای حساب شما فعال نشده است.", user_reply_keyboard())
-            return
         feature = self.db.feature("stalk")
         if feature and feature["status"] == "DISABLED":
             self._say(chat_id, self.db.message("maintenance"), user_reply_keyboard())
@@ -367,7 +358,7 @@ class BotHandlers:
         if mode == "forward":
             prompt = "پیام فورواردشده از حساب مجاز را ارسال کن. شناسهٔ فرستندهٔ اصلی بررسی می‌شود."
         elif mode == "test":
-            prompt = "شناسهٔ حساب تستیِ دارای رضایت را وارد کن؛ این گزینه از همان گزارش واقعی فازهای ۲ و ۳ استفاده می‌کند."
+            prompt = "شناسهٔ حساب تستی را وارد کن؛ این گزینه از همان گزارش واقعی فازهای ۲ و ۳ استفاده می‌کند."
         elif mode == "uid":
             prompt = "یوزر آیدی عددی حساب مجاز را ارسال کن:"
         else:
@@ -396,8 +387,9 @@ class BotHandlers:
             self._say(chat_id, "برای این روش فقط شناسهٔ عددی معتبر است. دوباره ارسال کن.", stalk_back_keyboard())
             return
         self.stalk_state.pop(user_id, None)
+        self._send_state_sticker(chat_id, "success")
         try:
-            report = self.stalk_service.load(raw)
+            report = self.stalk_service.collect(raw)
         except (ValueError, StalkDataError) as exc:
             self._say(chat_id, str(exc), stalk_mode_keyboard())
             return
@@ -405,8 +397,7 @@ class BotHandlers:
         self.stalk_reports[report_id] = {"owner": user_id, "report": report}
         if len(self.stalk_reports) > 40:
             self.stalk_reports.pop(next(iter(self.stalk_reports)), None)
-        self._send_state_sticker(chat_id, "success")
-        self._say(chat_id, render_surface(report), {
+        self._say_stalk(chat_id, render_surface(report), {
             "inline_keyboard": [[{"text": "مشاهده استاک عمیق", "callback_data": f"st:deep:{report_id}"}],
                                 [{"text": "بازگشت", "callback_data": "st:back"}]],
         })
@@ -419,10 +410,6 @@ class BotHandlers:
         return entry["report"]
 
     def _handle_stalk_callback(self, chat_id: int | str, user_id: int, data: str) -> None:
-        allowed_requesters = set(self.settings.admin_ids) | set(self.settings.stalk_allowed_user_ids)
-        if user_id not in allowed_requesters:
-            self._say(chat_id, "دسترسی به گزارش استاک برای حساب شما فعال نشده است.", user_reply_keyboard())
-            return
         parts = data.split(":")
         if len(parts) < 2:
             return
@@ -452,11 +439,11 @@ class BotHandlers:
         if report is None:
             return
         if action == "deep":
-            self._say(chat_id, render_deep(report), stalk_panel_keyboard(report_id))
+            self._say_stalk(chat_id, render_deep(report), stalk_panel_keyboard(report_id))
         elif action == "panel":
-            self._say(chat_id, render_deep(report), stalk_panel_keyboard(report_id))
+            self._say_stalk(chat_id, render_deep(report), stalk_panel_keyboard(report_id))
         elif action == "types":
-            self._say(chat_id, render_types(report), stalk_types_keyboard(report_id, dict(report.type_counts)))
+            self._say_stalk(chat_id, render_types(report), stalk_types_keyboard(report_id, dict(report.type_counts)))
         elif action in {"groups", "common", "favorites"}:
             try:
                 page = max(1, int(parts[3]))
@@ -469,7 +456,7 @@ class BotHandlers:
                 report.groups = report.favorites
             text, pages = render_groups(report, page, self.settings.stalk_page_size, common=common)
             report.groups = original
-            self._say(chat_id, text, stalk_pager_keyboard(report_id, action, page, pages))
+            self._say_stalk(chat_id, text, stalk_pager_keyboard(report_id, action, page, pages), replace=True)
         elif action == "messages":
             try:
                 page = max(1, int(parts[3]))
@@ -477,7 +464,7 @@ class BotHandlers:
             except (IndexError, ValueError):
                 page, kind = 1, "all"
             text, pages = render_messages(report, page, self.settings.stalk_page_size, kind)
-            self._say(chat_id, text, stalk_pager_keyboard(report_id, action, page, pages, kind))
+            self._say_stalk(chat_id, text, stalk_pager_keyboard(report_id, action, page, pages, kind), replace=True)
         elif action == "download":
             self._say(chat_id, f"فرمت فایل خروجی پیام‌های {report.username or report.uid} را انتخاب کن:", stalk_download_keyboard(report_id))
         elif action == "export":
@@ -494,7 +481,7 @@ class BotHandlers:
             finally:
                 path.unlink(missing_ok=True)
         elif action == "share":
-            self._say(chat_id, "متن خلاصهٔ گزارش برای اشتراک‌گذاری:\n\n" + render_surface(report), stalk_panel_keyboard(report_id))
+            self._say_stalk(chat_id, "متن خلاصهٔ گزارش برای اشتراک‌گذاری:\n\n" + render_surface(report), stalk_panel_keyboard(report_id))
 
     def _send_state_sticker(self, chat_id: int | str, key: str) -> None:
         media_key = {"not_enough": "no_result"}.get(key, key)
@@ -525,8 +512,10 @@ class BotHandlers:
         if chat_id is None or not user_id:
             return
         message_id = message.get("message_id")
-        if isinstance(message_id, int):
+        replace_key = (chat_id, message_id) if isinstance(message_id, int) else None
+        if replace_key in self.replace_messages:
             self.api.delete_message(chat_id, message_id)
+            self.replace_messages.discard(replace_key)
             if self.last_messages.get(chat_id) == message_id:
                 self.last_messages.pop(chat_id, None)
         self.db.touch_user(user_id, str(from_user.get("username") or ""),
@@ -580,14 +569,28 @@ class BotHandlers:
     # ------------------------------------------------------------------ #
 
     def _say(self, chat_id: int | str, text: str,
-             keyboard: dict[str, Any] | None = None) -> None:
+             keyboard: dict[str, Any] | None = None, *,
+             protect_content: bool = False, replace: bool = False) -> None:
         try:
             result = self.api.send_message(
-                chat_id, text, reply_markup=keyboard, parse_mode="Markdown")
+                chat_id, text, reply_markup=keyboard, parse_mode="Markdown",
+                protect_content=protect_content)
         except BotAPIError:
-            result = self.api.send_message(chat_id, text, reply_markup=keyboard)
+            try:
+                result = self.api.send_message(
+                    chat_id, text, reply_markup=keyboard,
+                    protect_content=protect_content)
+            except BotAPIError:
+                result = self.api.send_message(chat_id, text, reply_markup=keyboard)
         if isinstance(result, dict) and isinstance(result.get("message_id"), int):
             self.last_messages[chat_id] = result["message_id"]
+            if replace:
+                self.replace_messages.add((chat_id, result["message_id"]))
+
+    def _say_stalk(self, chat_id: int | str, text: str,
+                   keyboard: dict[str, Any] | None = None, *,
+                   replace: bool = False) -> None:
+        self._say(chat_id, text, keyboard, protect_content=True, replace=replace)
 
     def _delete_last(self, chat_id: int | str) -> None:
         message_id = self.last_messages.pop(chat_id, None)

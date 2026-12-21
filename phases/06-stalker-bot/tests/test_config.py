@@ -47,7 +47,9 @@ class ConfigTests(unittest.TestCase):
             "SEARCH_PRIVATE_LINK_TEMPLATE": "https://ble.ir/c/{peer_id}/{rid}/{date}",
             "INITIAL_COINS": "4",
             "STALK_PAGE_SIZE": "8",
-            "STALK_ALLOWED_USER_IDS": "100, 200",
+            "STALK_MAX_PAGES": "4",
+            "STALK_MAX_MESSAGES": "100",
+            "STALK_TIMEOUT": "7",
             "STATE_DIR": "private-state",
         }
         with patch.dict(os.environ, env, clear=True), patch("stalker_bot.config.load_dotenv"):
@@ -68,8 +70,9 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(settings.search_concurrency, 2)
         self.assertEqual(settings.initial_coins, 4)
         self.assertEqual(settings.stalk_page_size, 8)
-        self.assertEqual(settings.stalk_allowed_user_ids, (100, 200))
-        self.assertEqual(settings.stalk_consent_file, (BASE_DIR / "private-state/consented_targets.txt").resolve())
+        self.assertEqual(settings.stalk_max_pages, 4)
+        self.assertEqual(settings.stalk_max_messages, 100)
+        self.assertEqual(settings.stalk_timeout, 7)
         self.assertEqual(settings.api_url(), "https://example.test/bot123:abc")
 
     def test_missing_token_is_rejected_when_required(self):
@@ -93,7 +96,8 @@ class ConfigTests(unittest.TestCase):
 
     def test_invalid_stalk_settings(self):
         for key, value in (("STALK_PAGE_SIZE", "0"), ("STALK_PAGE_SIZE", "21"),
-                           ("STALK_ALLOWED_USER_IDS", "abc")):
+                           ("STALK_MAX_PAGES", "0"), ("STALK_MAX_MESSAGES", "-1"),
+                           ("STALK_TIMEOUT", "0")):
             with self.subTest(key=key, value=value):
                 with patch.dict(os.environ, {key: value}, clear=True), \
                         patch("stalker_bot.config.load_dotenv"):

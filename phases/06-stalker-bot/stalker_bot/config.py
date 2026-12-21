@@ -11,9 +11,9 @@ ASSETS_DIR = BASE_DIR / "assets"
 LOG_DIR = BASE_DIR / "logs"
 STATE_DIR = BASE_DIR / "state"
 DATA_DIR = BASE_DIR / "data"
-DEFAULT_SEARCH_SESSIONS_FILE = BASE_DIR.parent / "05-join-manager" / "input" / "sessions.json"
-DEFAULT_SEARCH_SESSIONS_DIR = BASE_DIR.parent / "05-join-manager" / "sessions"
 DEFAULT_TOKENS_FILE = BASE_DIR / "sessions" / "tokens.txt"
+DEFAULT_SEARCH_SESSIONS_FILE = BASE_DIR / "sessions" / "sessions.json"
+DEFAULT_SEARCH_SESSIONS_DIR = BASE_DIR / "sessions"
 
 DEFAULT_API_BASE = "https://tapi.bale.ai/bot{token}"
 LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
@@ -83,8 +83,6 @@ class Settings:
     search_tokens_file: Path = DEFAULT_TOKENS_FILE
     search_sessions_file: Path = DEFAULT_SEARCH_SESSIONS_FILE
     search_sessions_dir: Path = DEFAULT_SEARCH_SESSIONS_DIR
-    local_sessions_dir: Path = BASE_DIR / "sessions"
-    search_fallback_env_file: Path | None = BASE_DIR.parent / "03-collection" / ".env"
     search_max_pages: int = 5
     search_max_results: int = 200
     search_page_size: int = 10
@@ -92,12 +90,11 @@ class Settings:
     search_concurrency: int = 4
     search_link_template: str = "https://ble.ir/{nick}/{rid}/{date}"
     search_private_link_template: str = "https://ble.ir/c/{peer_id}/{rid}/{date}"
-    # Stalk reports are read from the local Phase 02/03 exports only.
-    stalk_phase2_file: Path = BASE_DIR.parent / "02-common-groups" / "output" / "common_groups.json"
-    stalk_phase3_dir: Path = BASE_DIR.parent / "03-collection" / "output" / "messages"
-    stalk_consent_file: Path = STATE_DIR / "consented_targets.txt"
+    # Live stalk collection uses the bot's own user-session tokens.
+    stalk_max_pages: int = 10
+    stalk_max_messages: int = 0
+    stalk_timeout: float = 20.0
     stalk_page_size: int = 6
-    stalk_allowed_user_ids: tuple[int, ...] = ()
     initial_coins: int = 10
     log_level: str = "INFO"
     log_file: Path = LOG_DIR / "stalker-bot.log"
@@ -121,6 +118,9 @@ class Settings:
             search_timeout = _env_float("SEARCH_TIMEOUT", 20.0)
             search_concurrency = _env_int("SEARCH_CONCURRENCY", 4)
             initial_coins = _env_int("INITIAL_COINS", 10)
+            stalk_max_pages = _env_int("STALK_MAX_PAGES", 10)
+            stalk_max_messages = _env_int("STALK_MAX_MESSAGES", 0)
+            stalk_timeout = _env_float("STALK_TIMEOUT", 20.0)
         except ValueError as exc:
             raise ValueError("Numeric bot settings contain an invalid value.") from exc
         if poll_timeout < 0 or request_timeout <= 0:
@@ -133,6 +133,8 @@ class Settings:
             raise ValueError("SEARCH_TIMEOUT must be > 0 and SEARCH_CONCURRENCY >= 1.")
         if initial_coins < 0:
             raise ValueError("INITIAL_COINS must be zero or positive.")
+        if stalk_max_pages < 1 or stalk_max_messages < 0 or stalk_timeout <= 0:
+            raise ValueError("STALK_MAX_PAGES and STALK_TIMEOUT must be > 0; STALK_MAX_MESSAGES >= 0.")
 
         level = os.getenv("LOG_LEVEL", "INFO").strip().upper()
         if level not in LOG_LEVELS:
@@ -156,14 +158,6 @@ class Settings:
         stalk_page_size = _env_int("STALK_PAGE_SIZE", 6)
         if not 1 <= stalk_page_size <= 20:
             raise ValueError("STALK_PAGE_SIZE must be between 1 and 20.")
-        stalk_allowed_user_ids: list[int] = []
-        for raw in os.getenv("STALK_ALLOWED_USER_IDS", "").replace(";", ",").split(","):
-            value = raw.strip()
-            if value:
-                try:
-                    stalk_allowed_user_ids.append(int(value))
-                except ValueError as exc:
-                    raise ValueError("STALK_ALLOWED_USER_IDS must contain numeric user IDs.") from exc
         return cls(
             bot_token=token,
             api_base=api_base,
@@ -181,11 +175,6 @@ class Settings:
                 "SEARCH_SESSIONS_FILE", DEFAULT_SEARCH_SESSIONS_FILE),
             search_sessions_dir=_env_path(
                 "SEARCH_SESSIONS_DIR", DEFAULT_SEARCH_SESSIONS_DIR),
-            local_sessions_dir=(BASE_DIR / "sessions").resolve(),
-            search_fallback_env_file=_env_path(
-                "SEARCH_FALLBACK_ENV_FILE",
-                BASE_DIR.parent / "03-collection" / ".env",
-            ),
             search_max_pages=search_max_pages,
             search_max_results=search_max_results,
             search_page_size=search_page_size,
@@ -197,14 +186,10 @@ class Settings:
             search_private_link_template=os.getenv(
                 "SEARCH_PRIVATE_LINK_TEMPLATE", "https://ble.ir/c/{peer_id}/{rid}/{date}").strip()
             or "https://ble.ir/c/{peer_id}/{rid}/{date}",
-            stalk_phase2_file=_env_path(
-                "STALK_PHASE2_FILE", BASE_DIR.parent / "02-common-groups" / "output" / "common_groups.json"),
-            stalk_phase3_dir=_env_path(
-                "STALK_PHASE3_DIR", BASE_DIR.parent / "03-collection" / "output" / "messages"),
-            stalk_consent_file=_env_path(
-                "STALK_CONSENT_FILE", state_dir / "consented_targets.txt"),
+            stalk_max_pages=stalk_max_pages,
+            stalk_max_messages=stalk_max_messages,
+            stalk_timeout=stalk_timeout,
             stalk_page_size=stalk_page_size,
-            stalk_allowed_user_ids=tuple(dict.fromkeys(stalk_allowed_user_ids)),
             initial_coins=initial_coins,
             log_level=level,
             log_file=(BASE_DIR / log_file).resolve() if log_file else LOG_DIR / "stalker-bot.log",

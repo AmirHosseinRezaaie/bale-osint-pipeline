@@ -101,8 +101,6 @@ class SearchPureTests(unittest.TestCase):
                 search_tokens_file=root / "missing.txt",
                 search_sessions_file=root / "missing.json",
                 search_sessions_dir=root / "missing",
-                local_sessions_dir=root / "missing-local",
-                search_fallback_env_file=None,
             )
             outcome = SearchEngine(settings, logging.getLogger("search-test")).search("hello")
         self.assertEqual(outcome.sessions_ok, 0)
@@ -113,11 +111,8 @@ class SearchPureTests(unittest.TestCase):
             root = Path(temp)
             sessions_dir = root / "sessions"
             sessions_dir.mkdir()
-            local_dir = root / "local"
-            local_dir.mkdir()
             (sessions_dir / "s1.token").write_text("token-1", encoding="utf-8")
             (sessions_dir / "s2.token").write_text("token-2", encoding="utf-8")
-            (local_dir / "s3.token").write_text("token-3", encoding="utf-8")
             tokens_file = root / "tokens.txt"
             tokens_file.write_text("token-4\ntoken-1\n", encoding="utf-8")
             manifest = root / "sessions.json"
@@ -131,11 +126,10 @@ class SearchPureTests(unittest.TestCase):
                 search_tokens_file=tokens_file,
                 search_sessions_file=manifest,
                 search_sessions_dir=sessions_dir,
-                local_sessions_dir=local_dir,
             )
             tokens = load_search_tokens(settings)
         values = [token.token for token in tokens]
-        self.assertEqual(values, ["token-0", "token-4", "token-1", "token-2", "token-3"])
+        self.assertEqual(values, ["token-0", "token-4", "token-1", "token-2"])
 
 
 try:

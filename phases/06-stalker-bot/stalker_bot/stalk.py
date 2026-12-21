@@ -1,8 +1,7 @@
-"""Read and render consent-scoped Phase 02/03 stalk reports.
+"""Read and render Phase 02/03 stalk reports.
 
 This module never opens Bale sessions or collects new data. It only reads the
-private exports produced by the existing pipeline after an explicit target
-entry has been added to the local consent registry.
+private exports produced by the existing pipeline.
 """
 from __future__ import annotations
 
@@ -125,139 +124,60 @@ def _csv_safe(value: Any) -> Any:
     return value
 
 
-class StalkReportService:
-    def __init__(self, phase2_file: Path, phase3_dir: Path, consent_file: Path,
-                 public_link_template: str = "https://ble.ir/{nick}/{rid}/{date}",
-                 private_link_template: str = "https://ble.ir/c/{peer_id}/{rid}/{date}"):
-        self.phase2_file = phase2_file.expanduser().resolve()
-        self.phase3_dir = phase3_dir.expanduser().resolve()
-        self.consent_file = consent_file.expanduser().resolve()
-        self.public_link_template = public_link_template
-        self.private_link_template = private_link_template
-
-    def _consented(self, identifier: str) -> bool:
-        if not self.consent_file.is_file():
-            return False
-        try:
-            lines = self.consent_file.read_text(encoding="utf-8-sig").splitlines()
-        except (OSError, UnicodeError):
-            return False
-        entries: set[str] = set()
-        for line in lines:
-            raw = line.split("#", 1)[0].strip()
-            if not raw:
-                continue
+def build_report(
+    identifier: str,
+    username: str,
+    uid: str,
+    groups: list[dict[str, Any]],
+    messages: list[dict[str, Any]],
+    *,
+    generated_at: str = "",
+    public_link_template: str = "https://ble.ir/{nick}/{rid}/{date}",
+    private_link_template: str = "https://ble.ir/c/{peer_id}/{rid}/{date}",
+) -> StalkReport:
+    """Build the render model from live collection output."""
+    common_groups = [dict(group) for group in groups if isinstance(group, dict)]
+    prepared: list[dict[str, Any]] = []
+    group_index = {int(group.get("group_id") or 0): group for group in common_groups}
+    for raw in messages:
+        if not isinstance(raw, dict):
+            continue
+        item = dict(raw)
+        group = group_index.get(int(item.get("group_id") or 0), {})
+        item["group_title"] = str(group.get("title") or item.get("group_title") or "")
+        item["group_username"] = str(group.get("username") or item.get("group_username") or "")
+        if not item.get("link") and int(item.get("rid", 0) or 0) and int(item.get("date", 0) or 0):
+            nick = item["group_username"].lstrip("@")
+            group_id = int(item.get("group_id", 0) or 0)
+            template = public_link_template if nick else private_link_template
             try:
-                entries.add(normalize_identifier(raw))
-            except ValueError:
-                # A malformed row must not invalidate every other consent row.
-                continue
-        return identifier in entries
-
-    def _phase2(self) -> list[dict[str, Any]]:
-        if not self.phase2_file.is_file():
-            raise StalkDataError("خروجی فاز ۲ پیدا نشد.")
-        try:
-            payload = json.loads(self.phase2_file.read_text(encoding="utf-8-sig"))
-        except (OSError, UnicodeError, json.JSONDecodeError) as exc:
-            raise StalkDataError("خروجی فاز ۲ قابل خواندن نیست.") from exc
-        return payload.get("results", []) if isinstance(payload, dict) else []
-
-    def _phase3(self, identifier: str, username: str | None = None) -> dict[str, Any]:
-        candidates: list[Path] = []
-        for value in (username, identifier):
-            if not value:
-                continue
-            safe = re.sub(r"[^A-Za-z0-9_.-]+", "_", value.lstrip("@"))[:80]
-            candidates.append(self.phase3_dir / f"{safe}.json")
-        for path in candidates:
-            if path.is_file():
-                try:
-                    payload = json.loads(path.read_text(encoding="utf-8-sig"))
-                except (OSError, UnicodeError, json.JSONDecodeError) as exc:
-                    raise StalkDataError("خروجی فاز ۳ قابل خواندن نیست.") from exc
-                if isinstance(payload, dict):
-                    return payload
-        # Resolve numeric ids or case-mismatched filenames by scanning targets.
-        if self.phase3_dir.is_dir():
-            for path in self.phase3_dir.glob("*.json"):
-                try:
-                    payload = json.loads(path.read_text(encoding="utf-8-sig"))
-                except (OSError, UnicodeError, json.JSONDecodeError):
-                    continue
-                target = payload.get("target", {}) if isinstance(payload, dict) else {}
-                target_username = str(target.get("username") or "").lstrip("@").casefold()
-                if (str(target.get("uid") or "") == identifier
-                        or (username and target_username == username.casefold())):
-                    return payload
-        raise StalkDataError("خروجی پیام‌های این شناسه در فاز ۳ پیدا نشد.")
-
-    def load(self, raw_identifier: str) -> StalkReport:
-        identifier = normalize_identifier(raw_identifier)
-        if not self._consented(identifier):
-            raise StalkDataError("برای این شناسه رضایت در فهرست محلی ثبت نشده است.")
-
-        phase3 = self._phase3(identifier)
-        target = phase3.get("target") or {}
-        username = str(target.get("username") or "").lstrip("@")
-        uid = str(target.get("uid") or (identifier if identifier.isdecimal() else ""))
-        if not username and not identifier.isdecimal():
-            username = identifier
-
-        phase2_entry = None
-        phase2_identifier = username or identifier
-        for entry in self._phase2():
-            if not isinstance(entry, dict):
-                continue
-            entry_name = str(entry.get("username") or "").lstrip("@").casefold()
-            if entry_name == phase2_identifier.casefold() or (identifier.isdecimal() and str((entry.get("result") or {}).get("uid") or "") == identifier):
-                phase2_entry = entry
-                break
-        if phase2_entry is None:
-            raise StalkDataError("اطلاعات گروه‌های مشترک این شناسه در خروجی فاز ۲ پیدا نشد.")
-
-        raw_groups = phase3.get("groups") if isinstance(phase3.get("groups"), list) else []
-        collected_groups = [dict(group) for group in raw_groups if isinstance(group, dict)]
-        messages: list[dict[str, Any]] = []
-        group_index = {int(group.get("group_id") or 0): group for group in collected_groups}
-        for group in collected_groups:
-            group_id = int(group.get("group_id") or 0)
-            for raw in group.get("messages", []) if isinstance(group.get("messages"), list) else []:
-                if isinstance(raw, dict):
-                    item = dict(raw)
-                    item["group_id"] = group_id
-                    item["group_title"] = str(group.get("title") or "")
-                    item["group_username"] = str(group.get("username") or "")
-                    if not item.get("link") and int(item.get("rid", 0) or 0) and int(item.get("date", 0) or 0):
-                        try:
-                            if group.get("username"):
-                                item["link"] = self.public_link_template.format(
-                                    nick=str(group["username"]).lstrip("@"),
-                                    rid=int(item["rid"]), date=int(item["date"]),
-                                )
-                            else:
-                                item["link"] = self.private_link_template.format(
-                                    peer_id=group_id, rid=int(item["rid"]), date=int(item["date"]),
-                                )
-                        except (KeyError, ValueError):
-                            pass
-                    messages.append(item)
-
-        result = phase2_entry.get("result") or {}
-        common_groups = result.get("groups", []) if isinstance(result, dict) else []
-        common_groups = [dict(group) for group in common_groups if isinstance(group, dict)]
-        for group in common_groups:
-            collected = group_index.get(int(group.get("group_id") or 0), {})
-            group["collected"] = int(collected.get("collected", 0) or 0)
-            group["status"] = collected.get("status", "unknown")
-            group_messages = [item for item in messages if int(item.get("group_id", 0) or 0) == int(group.get("group_id", 0) or 0)]
-            group["last_activity"] = max((int(item.get("date", 0) or 0) for item in group_messages), default=0)
-        return StalkReport(
-            identifier=identifier, username=username, uid=uid, groups=common_groups,
-            messages=sorted(messages, key=lambda item: int(item.get("date", 0) or 0), reverse=True),
-            common_groups=common_groups,
-            generated_at=str(phase3.get("generated_at") or ""),
+                item["link"] = template.format(
+                    nick=nick, username=nick, rid=int(item["rid"]),
+                    date=int(item["date"]), group_id=group_id, peer_id=group_id,
+                )
+            except (KeyError, ValueError):
+                item["link"] = ""
+        prepared.append(item)
+    for group in common_groups:
+        group_id = int(group.get("group_id", 0) or 0)
+        group_messages = [
+            item for item in prepared
+            if int(item.get("group_id", 0) or 0) == group_id
+        ]
+        group["collected"] = int(group.get("collected", len(group_messages)) or 0)
+        group["status"] = str(group.get("status") or "unknown")
+        group["last_activity"] = max(
+            (int(item.get("date", 0) or 0) for item in group_messages), default=0,
         )
+    return StalkReport(
+        identifier=identifier,
+        username=username,
+        uid=uid,
+        groups=common_groups,
+        messages=sorted(prepared, key=lambda item: int(item.get("date", 0) or 0), reverse=True),
+        common_groups=common_groups,
+        generated_at=generated_at,
+    )
 
 
 def render_surface(report: StalkReport) -> str:

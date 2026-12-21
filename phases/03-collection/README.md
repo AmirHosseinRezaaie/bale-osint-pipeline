@@ -73,6 +73,7 @@ checkpoint بعد از هر صفحه + خروجی ترکیبی/روش‌محور
 | 🔄 به‌روزرسانی تدریجی | `--refresh` فقط پیام‌های جدید را اضافه می‌کند و دادهٔ قبلی را نگه می‌دارد |
 | 🗂️ خروجی سه‌لایه | JSON ترکیبی، JSONL جریانی و JSON جدا برای هر روش |
 | 🔑 access_hash | هش گفت‌وگو (`access_hash`) و هش فرستنده (`sender_access_hash`) برای هر پیام |
+| 🔗 لینک پیام | برای هر پیام `link` ساخته می‌شود: `https://ble.ir/<username>/<rid>/<date>` و برای گروه بدون یوزرنیم `https://ble.ir/c/<peer_id>/<rid>/<date>` |
 | 🧪 عیب‌یابی | `--search-diagnostics` و `--content-diagnostics` (فقط شمارش، بدون ذخیرهٔ متن) |
 | 🧹 نگهداری داده | `--purge --older-than N` و `--redact phone,mention,url` |
 | 🐢 کنترل سرعت | تأخیر قابل تنظیم، backoff نمایی، سقف صفحه/پیام اختیاری |
@@ -198,6 +199,8 @@ REDACT=
 | `REQUEST_DELAY_SECONDS` | `0` | تأخیر بین صفحه‌ها؛ در صورت rate-limit بالا ببر |
 | `RETENTION_DAYS` | `0` | پنجرهٔ نگهداری برای `--purge` |
 | `REDACT` | خالی | لیست `phone,mention,url` برای ماسک‌کردن خروجی‌ها |
+| `MESSAGE_LINK_TEMPLATE` | `https://ble.ir/{nick}/{rid}/{date}` | قالب لینک پیام گروه‌های عمومی |
+| `PRIVATE_MESSAGE_LINK_TEMPLATE` | `https://ble.ir/c/{peer_id}/{rid}/{date}` | قالب لینک پیام گروه‌های بدون یوزرنیم |
 
 ---
 
@@ -314,6 +317,7 @@ output/messages/<target>.json
     {
       "group_id": 123456,
       "title": "Sample discussion group",
+      "username": "sample_group",
       "status": "success",
       "reason_code": null,
       "truncated": false,
@@ -331,6 +335,7 @@ output/messages/<target>.json
           "reply_to_rid": null,
           "edited_at": null,
           "raw_variant": "textMessage",
+          "link": "https://ble.ir/sample_group/-4829004474267256971/1700000000000",
           "group_id": 123456,
           "access_hash": 55,
           "sender_access_hash": 987654321

@@ -143,6 +143,11 @@ class AdminPanelTests(unittest.TestCase):
         self.assertIn("مدیریت پیام‌های بات", self.api.messages[-1]["text"])
         self.assertGreaterEqual(len(self.api.messages[-1]["reply_markup"]["inline_keyboard"]), 8)
 
+    def test_admin_reply_navigation_keeps_menu_messages(self):
+        self._text("/start")
+        self._text("💬 مدیریت پیام‌ها")
+        self.assertEqual(self.api.deleted, [])
+
 
 if __name__ == "__main__":
     unittest.main()
