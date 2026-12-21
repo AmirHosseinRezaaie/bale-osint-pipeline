@@ -288,6 +288,8 @@ python -m stalker_bot
 python -m stalker_bot --max-updates 5
 ```
 
+اگر `python -m stalker_bot` را با پایتون دیگری اجرا کنی که `bale-sdk` ندارد، entrypoint به‌طور خودکار همان `.venv` کنار پروژه را پیدا می‌کند و با آن دوباره اجرا می‌شود. برای جست‌وجو و استاک زنده، توکن سشن کاربری را در `sessions/tokens.txt` (یک توکن در هر خط) یا `SEARCH_TOKEN` در `.env` قرار بده.
+
 سپس در بله به بات `/start` بده و دکمه‌ها را امتحان کن.
 
 ## ⚙️ تنظیمات
