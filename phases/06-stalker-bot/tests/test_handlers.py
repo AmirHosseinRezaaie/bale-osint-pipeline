@@ -107,6 +107,7 @@ class HandlerTests(unittest.TestCase):
             admin_ids=(42,),
             support_id="@sample_support",
             channel_url="https://ble.ir/sample_channel",
+            state_dir=Path(self.temp.name),
         )
         self.handlers = BotHandlers(
             self.api, load_assets(ASSETS_DIR),
@@ -184,7 +185,7 @@ class HandlerTests(unittest.TestCase):
 
     def test_feature_button_sends_its_message_and_back_keyboard(self):
         self.handlers.handle_update(self._callback("feat:archive"))
-        self.assertIn("اتاق بایگانی", self.api.messages[0]["text"])
+        self.assertIn("آرشیو جست‌وجو", self.api.messages[0]["text"])
         callbacks = [
             button["callback_data"]
             for row in self.api.messages[0]["reply_markup"]["inline_keyboard"]
@@ -200,7 +201,7 @@ class HandlerTests(unittest.TestCase):
 
     def test_reply_keyboard_text_opens_feature(self):
         self.handlers.handle_update(self._message("📂 آرشیو جست‌وجوها"))
-        self.assertIn("اتاق بایگانی", self.api.messages[0]["text"])
+        self.assertIn("آرشیو جست‌وجو", self.api.messages[0]["text"])
 
     def test_search_intro_and_keyword_flow(self):
         self.handlers.search_engine = FakeSearch(SearchOutcome(
@@ -259,6 +260,35 @@ class HandlerTests(unittest.TestCase):
         )
         self.assertIn(page_id, self.api.deleted)
         self.assertNotIn(intro_id, self.api.deleted)
+
+    def test_archive_shows_the_last_search_without_charging_again(self):
+        self.handlers.search_engine = FakeSearch(SearchOutcome(hits=[make_hit()], sessions_ok=1))
+        self.handlers.handle_update(self._message("🔍 جست‌وجوی جدید"))
+        self.handlers.handle_update(self._message("سلام"))
+        coins = self.db.get_user(100)["coins"]
+        self.handlers.handle_update(self._message("📂 آرشیو جست‌وجوها"))
+        text = self.api.messages[-1]["text"]
+        self.assertIn("آرشیو آخرین جست‌وجو", text)
+        self.assertIn("سلام", text)
+        self.assertIn("سلام دنیا", text)
+        self.assertEqual(self.db.get_user(100)["coins"], coins)
+
+    def test_archive_without_a_saved_search_shows_guidance(self):
+        self.handlers.handle_update(self._message("📂 آرشیو جست‌وجوها"))
+        self.assertIn("هنوز جست‌وجویی", self.api.messages[-1]["text"])
+
+    def test_reports_show_recent_search_and_stalk_actions(self):
+        self.handlers.search_engine = FakeSearch(SearchOutcome(hits=[make_hit()], sessions_ok=1))
+        self.handlers.handle_update(self._message("🔍 جست‌وجوی جدید"))
+        self.handlers.handle_update(self._message("سلام"))
+        self.handlers.handle_update(self._callback("st:mode:username"))
+        self.handlers.handle_update(self._message("sample_target"))
+        self.handlers.handle_update(self._message("📊 گزارش‌ها"))
+        text = self.api.messages[-1]["text"]
+        self.assertIn("گزارش عملکردهای اخیر", text)
+        self.assertIn("سلام", text)
+        self.assertIn("استاک", text)
+        self.assertIn("@sample\\_target", text)
 
     def test_search_error_does_not_charge_coin(self):
         self.handlers.search_engine = FakeSearch(error=RuntimeError("boom"))

@@ -171,6 +171,31 @@ class Storage:
                 (MESSAGE_DEFAULTS["search"], now),
             )
             self.conn.commit()
+        # Upgrade untouched "coming soon" archive/report texts from older builds.
+        legacy_markers = (
+            ("archive", "اتاق بایگانی هنوز باز نشده"),
+            ("reports", "اتاق تحلیل هنوز آماده نیست"),
+            ("project_status", "آرشیو — در حال توسعه"),
+            ("features_intro", "مرور جست‌وجوهای قبلی"),
+        )
+        for key, marker in legacy_markers:
+            row = self.conn.execute(
+                "SELECT text FROM bot_messages WHERE key = ?", (key,),
+            ).fetchone()
+            if row is None:
+                continue
+            stored = str(row["text"])
+            if marker in stored and stored != MESSAGE_DEFAULTS.get(key):
+                self.conn.execute(
+                    "INSERT INTO bot_message_versions(key, text, admin_id, created_at) "
+                    "VALUES (?, ?, NULL, ?)",
+                    (key, stored, now),
+                )
+                self.conn.execute(
+                    "UPDATE bot_messages SET text = ?, updated_at = ? WHERE key = ?",
+                    (MESSAGE_DEFAULTS[key], now, key),
+                )
+        self.conn.commit()
         for key in STICKER_DEFS:
             self.conn.execute(
                 "INSERT OR IGNORE INTO bot_media(kind, key, file_id, updated_at) VALUES ('sticker', ?, NULL, ?)",

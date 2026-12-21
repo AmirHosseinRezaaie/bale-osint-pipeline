@@ -545,8 +545,18 @@ class MessageMappingTests(unittest.TestCase):
             textMessage=pb.TextMessage(text="hi")))
         record = message_from_search(
             hit, 5, group_access_hash=77, group_username="@sample_room",
+            group_type=1,
         )
         self.assertEqual(record["link"], "https://ble.ir/sample_room/1/2")
+
+    def test_group_username_without_channel_type_uses_private_link(self):
+        hit = pb.T_U_34523(rid=1, date=2, senderId=3, content=pb.Message(
+            textMessage=pb.TextMessage(text="hi")))
+        record = message_from_search(
+            hit, 5, group_access_hash=77, group_username="@sample_room",
+            group_type=0,
+        )
+        self.assertEqual(record["link"], "https://ble.ir/c/5/1/2")
 
     def test_history_message_record_keeps_reply_and_edit(self):
         entry = pb.History(rid=1, date=2, senderUid=3)

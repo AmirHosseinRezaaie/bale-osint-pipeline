@@ -89,6 +89,21 @@ class StorageTests(unittest.TestCase):
         self.db = Storage(self.path)
         self.assertEqual(self.db.message("search"), MESSAGE_DEFAULTS["search"])
 
+    def test_old_archive_and_report_texts_are_migrated(self):
+        self.db.conn.execute(
+            "UPDATE bot_messages SET text = ? WHERE key = 'archive'",
+            ("📂 *اتاق بایگانی هنوز باز نشده!*",),
+        )
+        self.db.conn.execute(
+            "UPDATE bot_messages SET text = ? WHERE key = 'reports'",
+            ("📊 *اتاق تحلیل هنوز آماده نیست!*",),
+        )
+        self.db.conn.commit()
+        self.db.close()
+        self.db = Storage(self.path)
+        self.assertEqual(self.db.message("archive"), MESSAGE_DEFAULTS["archive"])
+        self.assertEqual(self.db.message("reports"), MESSAGE_DEFAULTS["reports"])
+
 
 if __name__ == "__main__":
     unittest.main()

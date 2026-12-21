@@ -10,6 +10,13 @@ from .api import BaleBotAPI, BotAPIError
 from .assets import GifAsset
 from .config import Settings
 from .content import MENU_HINT
+from .history import (
+    format_local_time,
+    load_activity,
+    load_last_search,
+    record_activity,
+    save_last_search,
+)
 from .keyboards import (
     ADMIN_REPLY_ACTIONS,
     USER_REPLY_ACTIONS,
@@ -45,6 +52,13 @@ from .stalk import (
     render_surface,
     render_types,
 )
+
+
+def _plain_label(value: str) -> str:
+    text = str(value or "")
+    for char in "*`[]()":
+        text = text.replace(char, "")
+    return text.replace("_", "\\_")
 
 
 class BotHandlers:
@@ -281,6 +295,11 @@ class BotHandlers:
             self._send_state_sticker(chat_id, "not_enough")
             self._say(chat_id, self.db.message("search_not_enough"), search_intro_keyboard())
             return
+        save_last_search(self.settings.state_dir, user_id, keyword, outcome.hits)
+        record_activity(
+            self.settings.state_dir, user_id, "search",
+            keyword=keyword, count=len(outcome.hits),
+        )
         if not outcome.hits:
             self._send_state_sticker(chat_id, "surprise")
             self._say(
@@ -313,9 +332,55 @@ class BotHandlers:
         text = render_search_page(
             session["keyword"], page_hits,
             page=current, pages=pages, filter_key=filter_key, total=len(filtered),
+            archived=bool(session.get("archived")),
         )
         keyboard = search_results_keyboard(session_id, current, pages, filter_key)
         self._say(chat_id, text, keyboard, replace=True)
+
+    def _show_archive(self, chat_id: int | str, user_id: int) -> None:
+        entry = load_last_search(self.settings.state_dir, user_id)
+        if not entry or not entry.get("keyword"):
+            self._say(chat_id, self.db.message("archive"), feature_keyboard())
+            return
+        session_id = uuid.uuid4().hex[:8]
+        self.search_sessions[session_id] = {
+            "keyword": entry["keyword"],
+            "hits": list(entry.get("hits") or []),
+            "owner": user_id,
+            "archived": True,
+        }
+        if len(self.search_sessions) > 60:
+            oldest = next(iter(self.search_sessions))
+            self.search_sessions.pop(oldest, None)
+        self._render_search_page(chat_id, session_id, 1, "all")
+
+    def _show_reports(self, chat_id: int | str, user_id: int) -> None:
+        items = load_activity(self.settings.state_dir, user_id)
+        if not items:
+            self._say(chat_id, self.db.message("reports"), feature_keyboard())
+            return
+        divider = "━━━━━━━━━━━━━━━"
+        lines = ["📊 *گزارش عملکردهای اخیر*", divider, ""]
+        for index, item in enumerate(items, 1):
+            when = format_local_time(str(item.get("created_at") or ""))
+            when_label = f" • 🕒 {when}" if when else ""
+            if item.get("kind") == "search":
+                lines.append(
+                    f"{index}. 🔍 *جست‌وجو* «{safe_keyword(str(item.get('keyword') or ''))}»"
+                )
+                lines.append(f"   📄 {int(item.get('count', 0) or 0):,} نتیجه{when_label}")
+            elif item.get("kind") == "stalk":
+                target = _plain_label(str(item.get("target") or ""))
+                lines.append(f"{index}. 🕵️ *استاک* {target or '—'}")
+                lines.append(
+                    f"   👥 {int(item.get('groups', 0) or 0):,} گروه • "
+                    f"💬 {int(item.get('messages', 0) or 0):,} پیام{when_label}"
+                )
+            else:
+                lines.append(f"{index}. 📌 عملکرد{when_label}")
+            lines.append("────────────────")
+        lines.append("فقط ۳ عملکرد آخر نمایش داده می‌شود.")
+        self._say(chat_id, "\n".join(lines), feature_keyboard())
 
     def _handle_search_callback(self, chat_id: int | str, user_id: int, data: str) -> None:
         parts = data.split(":")
@@ -397,6 +462,11 @@ class BotHandlers:
         self.stalk_reports[report_id] = {"owner": user_id, "report": report}
         if len(self.stalk_reports) > 40:
             self.stalk_reports.pop(next(iter(self.stalk_reports)), None)
+        target = f"@{report.username}" if report.username else str(report.uid or report.identifier)
+        record_activity(
+            self.settings.state_dir, user_id, "stalk",
+            target=target, groups=report.group_count, messages=report.message_count,
+        )
         self._say_stalk(chat_id, render_surface(report), {
             "inline_keyboard": [[{"text": "مشاهده استاک عمیق", "callback_data": f"st:deep:{report_id}"}],
                                 [{"text": "بازگشت", "callback_data": "st:back"}]],
@@ -559,6 +629,10 @@ class BotHandlers:
                 self._start_search(chat_id, user_id)
             elif key == "stalk":
                 self._start_stalk(chat_id, user_id)
+            elif key == "archive":
+                self._show_archive(chat_id, user_id)
+            elif key == "reports":
+                self._show_reports(chat_id, user_id)
             else:
                 self._send_feature(chat_id, key)
         else:

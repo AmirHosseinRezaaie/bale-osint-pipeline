@@ -23,6 +23,7 @@ from typing import Any, Iterable
 from .config import Settings
 
 SEARCH_SERVICE = "bale.search.v1.Search"
+GROUPS_SERVICE = "bale.groups.v1.Groups"
 PEER_USER = 1
 PEER_CHANNEL = 2
 SNIPPET_LENGTH = 110
@@ -93,9 +94,11 @@ class SearchHit:
         label = escape_snippet(self.snippet)
         if not label:
             label = "پیام"
+        source = self.peer_username or self.peer_title
+        source_line = f"\n   ↳ {escape_snippet(source)}" if source else ""
         if self.link:
-            return f"{self.emoji} [{label}]({self.link})"
-        return f"{self.emoji} {label}"
+            return f"{self.emoji} [{label}]({self.link}){source_line}"
+        return f"{self.emoji} {label}{source_line}"
 
 
 @dataclass
@@ -401,8 +404,10 @@ def _peer_category(peer_type: int, peer_id: int, groups: dict[int, dict[str, Any
 
 
 def _build_link(settings: Settings, peer_type: int, peer_id: int, nick: str,
-                rid: int, date: int) -> str:
-    if nick:
+                rid: int, date: int, peer_kind: str = "") -> str:
+    # Bale's public web only exposes channel posts; groups use the private
+    # conversation route even when Bale reports a nickname for them.
+    if nick and peer_kind in {"", "channel"}:
         return settings.search_link_template.format(
             nick=nick, rid=rid, peer_id=peer_id, peer_type=peer_type, date=date,
         )
@@ -453,7 +458,7 @@ def _make_hit(
         primary = "text"
 
     score = text.casefold().count(keyword.casefold()) if keyword else 0
-    link = _build_link(settings, peer_type, peer_id, nick, rid, date)
+    link = _build_link(settings, peer_type, peer_id, nick, rid, date, kind)
     return SearchHit(
         rid=rid,
         date=date,
@@ -545,20 +550,27 @@ def render_search_page(
     pages: int,
     filter_key: str,
     total: int,
+    archived: bool = False,
 ) -> str:
     label = SEARCH_FILTERS.get(filter_key, SEARCH_FILTERS["all"])[1]
+    title = (
+        f"📂 *آرشیو آخرین جست‌وجو برای «{safe_keyword(keyword)}»*"
+        if archived
+        else f"🔍 *نتایج جست‌وجو برای «{safe_keyword(keyword)}»*"
+    )
     lines = [
-        f"🔍 *نتایج جست‌وجو برای «{safe_keyword(keyword)}»*",
-        f"🔎 فیلتر: {label} · {total} نتیجه",
+        title,
+        "━━━━━━━━━━━━━━━",
+        f"🔎 فیلتر: {label}  •  📊 {total:,} نتیجه  •  📄 صفحه {page}/{pages}",
         "",
     ]
     if not hits:
         lines.append("برای این فیلتر پیامی پیدا نشد.")
     else:
-        lines.extend(hit.render() for hit in hits)
+        lines.append("\n\n".join(hit.render() for hit in hits))
     lines.extend([
         "",
-        f"📄 صفحه {page}/{pages}",
+        "━━━━━━━━━━━━━━━",
         "مرتب‌سازی: ارتباط و فعالیت",
     ])
     return "\n".join(lines)
@@ -714,4 +726,57 @@ class SearchEngine:
             last_cursor = cursor
         if used_scope is not None:
             self.logger.debug("Search scope used; scope=%s pages=%d", used_scope, pages)
+        return await self._enrich_peer_metadata(client, hits)
+
+    async def _enrich_peer_metadata(self, client: Any, hits: list[SearchHit]) -> list[SearchHit]:
+        """Resolve public usernames for groups that SearchMessages omitted."""
+        group_ids = sorted({
+            hit.peer_id for hit in hits
+            if hit.peer_type == 2 and hit.peer_id
+        })
+        if not group_ids:
+            return hits
+        from bale import bale_pb2 as pb
+
+        metadata: dict[int, dict[str, Any]] = {}
+        for start in range(0, len(group_ids), 50):
+            request = pb.LoadGroupsRequest()
+            for group_id in group_ids[start:start + 50]:
+                item = request.peers.add()
+                item.groupId = group_id
+                item.accessHash = 0
+            try:
+                response = await client.call(
+                    GROUPS_SERVICE, "LoadGroups", request,
+                    timeout=self.settings.search_timeout,
+                )
+            except Exception:
+                break
+            if response is None:
+                break
+            for group in getattr(response, "groups", ()) or ():
+                group_id = int(getattr(group, "id", 0) or 0)
+                if not group_id:
+                    continue
+                metadata[group_id] = {
+                    "title": str(getattr(group, "title", "") or ""),
+                    "nick": safe_nick(_wrapped_text(getattr(group, "nick", ""))),
+                    "group_type": int(getattr(group, "groupType", 0) or 0),
+                }
+        if not metadata:
+            return hits
+        for hit in hits:
+            info = metadata.get(hit.peer_id)
+            if info is None or hit.peer_type != 2:
+                continue
+            kind = "channel" if int(info.get("group_type", 0) or 0) == 1 else "group"
+            nick = str(info.get("nick") or "")
+            hit.peer_kind = kind
+            hit.peer_title = str(info.get("title") or "")
+            hit.peer_username = nick
+            hit.link = _build_link(
+                self.settings, hit.peer_type, hit.peer_id, nick, hit.rid, hit.date, kind,
+            )
+            content_types = set(hit.types) - {"group", "channel", "bot", "chat"}
+            hit.types = frozenset(content_types | {kind})
         return hits

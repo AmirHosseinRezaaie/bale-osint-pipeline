@@ -44,12 +44,13 @@ def build_message_link(
     rid: int,
     date: int,
     *,
+    group_type: int = 0,
     link_template: str = MESSAGE_LINK_TEMPLATE,
     private_link_template: str = PRIVATE_MESSAGE_LINK_TEMPLATE,
 ) -> str:
     """Build the public or private Bale link for one message."""
     username = str(group_username or "").strip().lstrip("@")
-    if username:
+    if username and int(group_type or 0) == 1:
         template = link_template or MESSAGE_LINK_TEMPLATE
         return template.format(
             nick=username, username=username, rid=rid, date=date,
@@ -725,6 +726,7 @@ def message_from_search(
     group_access_hash: int = 0,
     sender_access_hash: int = 0,
     group_username: str | None = None,
+    group_type: int = 0,
     link_template: str = MESSAGE_LINK_TEMPLATE,
     private_link_template: str = PRIVATE_MESSAGE_LINK_TEMPLATE,
 ) -> dict[str, Any]:
@@ -743,6 +745,7 @@ def message_from_search(
         "media": media,
         "link": build_message_link(
             group_id, group_username, rid, date,
+            group_type=group_type,
             link_template=link_template,
             private_link_template=private_link_template,
         ),
@@ -770,6 +773,7 @@ async def search_page(
     since_date: int = 0,
     sender_access_hash: int = 0,
     group_username: str | None = None,
+    group_type: int = 0,
     link_template: str = MESSAGE_LINK_TEMPLATE,
     private_link_template: str = PRIVATE_MESSAGE_LINK_TEMPLATE,
 ) -> Page:
@@ -804,6 +808,7 @@ async def search_page(
             group_access_hash=group_access_hash,
             sender_access_hash=sender_access_hash,
             group_username=group_username,
+            group_type=group_type,
             link_template=link_template,
             private_link_template=private_link_template,
         )
@@ -856,6 +861,7 @@ def message_from_history(
     group_access_hash: int = 0,
     sender_access_hash: int = 0,
     group_username: str | None = None,
+    group_type: int = 0,
     link_template: str = MESSAGE_LINK_TEMPLATE,
     private_link_template: str = PRIVATE_MESSAGE_LINK_TEMPLATE,
 ) -> dict[str, Any]:
@@ -876,6 +882,7 @@ def message_from_history(
         "media": media,
         "link": build_message_link(
             group_id, group_username, rid, date,
+            group_type=group_type,
             link_template=link_template,
             private_link_template=private_link_template,
         ),
@@ -901,6 +908,7 @@ async def history_page(
     since_date: int = 0,
     sender_access_hash: int = 0,
     group_username: str | None = None,
+    group_type: int = 0,
     link_template: str = MESSAGE_LINK_TEMPLATE,
     private_link_template: str = PRIVATE_MESSAGE_LINK_TEMPLATE,
 ) -> Page:
@@ -930,6 +938,7 @@ async def history_page(
             group_access_hash=group_access_hash,
             sender_access_hash=sender_access_hash,
             group_username=group_username,
+            group_type=group_type,
             link_template=link_template,
             private_link_template=private_link_template,
         )

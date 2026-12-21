@@ -217,6 +217,37 @@ class SearchExtractionTests(unittest.TestCase):
         self.assertEqual(calls[1][1], "SearchMessageMore")
         self.assertEqual(calls[1][2].loadMoreState.value, b"next-page")
 
+    def test_engine_enriches_group_nick_and_public_link(self):
+        import asyncio
+
+        class FakeClient:
+            async def call(self, service, method, request, timeout=None):
+                if method == "LoadGroups":
+                    response = pb.LoadGroupsResponse()
+                    group = response.groups.add()
+                    group.id = 5
+                    group.title = "Sample Channel"
+                    group.groupType = 1
+                    group.nick.value = "sample_channel"
+                    return response
+                response = pb.T_iF_88717()
+                result = response.searchResults.add().result
+                result.peer.type = 2
+                result.peer.id = 5
+                result.rid = 123
+                result.date = 1000
+                result.senderId = 7
+                result.content.textMessage.text = "hello world"
+                return response
+
+        engine = SearchEngine(Settings(search_max_pages=1), logging.getLogger("enrich-test"))
+        hits = asyncio.run(engine._search_with_client(FakeClient(), "hello"))
+        self.assertEqual(len(hits), 1)
+        self.assertEqual(hits[0].peer_kind, "channel")
+        self.assertEqual(hits[0].peer_username, "sample_channel")
+        self.assertEqual(hits[0].link, "https://ble.ir/sample_channel/123/1000")
+        self.assertIn("channel", hits[0].types)
+
 
 if __name__ == "__main__":
     unittest.main()

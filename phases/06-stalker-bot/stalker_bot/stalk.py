@@ -21,6 +21,9 @@ class StalkDataError(RuntimeError):
     pass
 
 
+_DIVIDER = "━━━━━━━━━━━━━━━"
+
+
 def normalize_identifier(value: str) -> str:
     value = (value or "").strip()
     value = value.removeprefix("@").strip()
@@ -183,10 +186,12 @@ def build_report(
 def render_surface(report: StalkReport) -> str:
     identity = _safe_plain(f"{report.uid or report.identifier} (@{report.username})" if report.username else report.identifier)
     return (
-        "🕵️‍♂️ ردپاهای سطحی فرد شناسایی شد ✅\n\n"
-        f"👤 کاربر: {identity}\n\n"
+        "🕵️‍♂️ *ردپاهای سطحی فرد شناسایی شد* ✅\n"
+        f"{_DIVIDER}\n"
+        f"👤 کاربر: {identity}\n"
         f"👥 کل گروه‌ها: {report.group_count:,} گروه\n"
-        f"💬 کل پیام‌ها: {report.message_count:,} پیام\n\n"
+        f"💬 کل پیام‌ها: {report.message_count:,} پیام\n"
+        f"{_DIVIDER}\n\n"
         "برای مشاهده جزئیات گزارش روی دکمهٔ «مشاهده استاک عمیق» بزنید."
     )
 
@@ -202,24 +207,32 @@ def render_deep(report: StalkReport) -> str:
         last = format_utc(max(timestamps))
         activity = f"{first} تا {last}"
     return (
-        f"اکانت: {identity}\n\n"
-        f"درصد تنوع پیام‌ها: {ratio}% متن - {100-ratio}% مدیا\n"
-        f"تعداد گروه‌ها: {report.group_count:,} ({report.public_group_count} پابلیک - {report.private_group_count} خصوصی)\n"
-        f"تعداد پیام‌ها: {report.message_count:,}\n"
-        f"گروه‌های موردعلاقه: {_safe_plain(', '.join(str(g.get('title') or g.get('username') or g.get('group_id')) for g in report.favorites[:2])) or '—'}\n"
-        f"بازهٔ فعالیت در دادهٔ جمع‌آوری‌شده: {activity}"
+        "🕵️‍♂️ *استاک عمیق*\n"
+        f"{_DIVIDER}\n"
+        f"👤 اکانت: {identity}\n\n"
+        f"📦 درصد تنوع پیام‌ها: {ratio}% متن - {100-ratio}% مدیا\n"
+        f"👥 تعداد گروه‌ها: {report.group_count:,} ({report.public_group_count} پابلیک - {report.private_group_count} خصوصی)\n"
+        f"💬 تعداد پیام‌ها: {report.message_count:,}\n"
+        f"⭐ گروه‌های موردعلاقه: {_safe_plain(', '.join(str(g.get('title') or g.get('username') or g.get('group_id')) for g in report.favorites[:2])) or '—'}\n"
+        f"🕒 بازهٔ فعالیت در دادهٔ جمع‌آوری‌شده: {activity}"
     )
 
 
 def render_types(report: StalkReport) -> str:
     labels = {"text": "متن", "gif": "گیف", "sticker": "استیکر", "photo": "عکس", "voice": "ویس", "video": "ویدیو", "video_message": "ویدیو مسیج", "other": "سایر"}
     counts = report.type_counts
-    lines = ["نوع پیام‌ها", f"اکانت: {_safe_plain(report.uid or report.identifier)} (@{_safe_plain(report.username)})", f"تعداد پیام‌ها: {report.message_count:,}", ""]
+    lines = [
+        "🧩 *نوع پیام‌ها*",
+        _DIVIDER,
+        f"👤 اکانت: {_safe_plain(report.uid or report.identifier)} (@{_safe_plain(report.username)})",
+        f"💬 تعداد پیام‌ها: {report.message_count:,}",
+        "",
+    ]
     for key, label in labels.items():
         count = counts.get(key, 0)
         pct = round(count * 100 / report.message_count) if report.message_count else 0
         lines.append(f"{label}: {count:,} ({pct}%)")
-    lines.append("\nبرای دیدن پیام‌های یک نوع، روی دکمهٔ آن بزنید.")
+    lines.append("\nبرای دیدن پیام‌های هر نوع، روی دکمهٔ آن بزنید.")
     return "\n".join(lines)
 
 
@@ -229,7 +242,14 @@ def render_groups(report: StalkReport, page: int, page_size: int, *, common: boo
     page = min(max(1, page), pages)
     chunk = items[(page - 1) * page_size:page * page_size]
     title = "گروه‌های مشترک" if common else "لیست گروه‌ها"
-    lines = [f"{title}:\n\nاکانت: {_safe_plain(report.uid or report.identifier)} (@{_safe_plain(report.username)})", f"تعداد گروه‌ها: {len(items)}", f"صفحه: {page} از {pages}", "------------------------------"]
+    lines = [
+        f"📂 *{title}*",
+        _DIVIDER,
+        f"👤 اکانت: {_safe_plain(report.uid or report.identifier)} (@{_safe_plain(report.username)})",
+        f"👥 تعداد گروه‌ها: {len(items)}",
+        f"📄 صفحه: {page} از {pages}",
+        _DIVIDER,
+    ]
     for index, group in enumerate(chunk, (page - 1) * page_size + 1):
         name = _safe_plain(group.get("title") or group.get("username") or group.get("group_id") or "گروه")
         nick = _safe_plain(group.get("username") or "")
@@ -239,7 +259,14 @@ def render_groups(report: StalkReport, page: int, page_size: int, *, common: boo
         member_status = "عضو" if member is True else ("غیرعضو" if member is False else "نامشخص")
         activity = int(group.get("last_activity", 0) or 0)
         last_seen = format_utc(activity) if activity else "نامشخص"
-        lines.extend([f"{index} - {('@' + nick) if nick else name}", f"آخرین فعالیت ثبت‌شده: {last_seen}", f"وضعیت کاربر: {member_status}", f"وضعیت گروه: {status}", f"تعداد پیام‌ها: {count:,}", "------------------------------"])
+        lines.extend([
+            f"{index}. {('@' + nick) if nick else name}",
+            f"🕒 آخرین فعالیت ثبت‌شده: {last_seen}",
+            f"👤 وضعیت کاربر: {member_status}",
+            f"🔐 وضعیت گروه: {status}",
+            f"💬 تعداد پیام‌ها: {count:,}",
+            "────────────────",
+        ])
     return "\n".join(lines), pages
 
 
@@ -248,7 +275,14 @@ def render_messages(report: StalkReport, page: int, page_size: int, kind: str = 
     pages = max(1, (len(items) + page_size - 1) // page_size)
     page = min(max(1, page), pages)
     chunk = items[(page - 1) * page_size:page * page_size]
-    lines = ["نتیجه استاک:", f"اکانت: {_safe_plain(report.uid or report.identifier)} (@{_safe_plain(report.username)})", f"تعداد پیام‌ها: {len(items):,}", f"صفحه: {page} از {pages}", "------------------------------"]
+    lines = [
+        "💬 *نتیجه استاک*",
+        _DIVIDER,
+        f"👤 اکانت: {_safe_plain(report.uid or report.identifier)} (@{_safe_plain(report.username)})",
+        f"💬 تعداد پیام‌ها: {len(items):,}",
+        f"📄 صفحه: {page} از {pages}",
+        _DIVIDER,
+    ]
     for index, item in enumerate(chunk, (page - 1) * page_size + 1):
         group_name = _safe_plain(item.get("group_title") or item.get("group_username") or "گروه")
         date = format_utc(item.get("date")) if item.get("date") else "زمان نامشخص"
@@ -266,8 +300,14 @@ def render_messages(report: StalkReport, page: int, page_size: int, kind: str = 
             else:
                 body = f"[فایل/رسانه: {kind}]"
         link = str(item.get("link") or item.get("url") or "")
-        link_line = f"[مشاهده پیام در بله]({link})" if link.startswith("https://ble.ir/") else "لینک پیام در خروجی منبع موجود نیست"
-        lines.extend([f"{index} - {group_name}", f"{date}", body, link_line, "------------------------------"])
+        link_line = f"🔗 [مشاهده پیام در بله]({link})" if link.startswith("https://ble.ir/") else "🔗 لینک پیام در خروجی منبع موجود نیست"
+        lines.extend([
+            f"{index}. {group_name}",
+            f"🕒 {date}",
+            f"📝 {body}",
+            link_line,
+            "────────────────",
+        ])
     return "\n".join(lines), pages
 
 

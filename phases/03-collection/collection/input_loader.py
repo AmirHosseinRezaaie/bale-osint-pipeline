@@ -24,6 +24,7 @@ class GroupRef:
     members_count: int | None
     is_member: bool | None
     username: str = ""
+    group_type: int = 0
 
     @property
     def label(self) -> str:
@@ -129,6 +130,7 @@ def _group_from_entry(entry: Any, row_number: int) -> GroupRef:
         members_count=_json_optional_int(entry.get("members_count")),
         is_member=_json_optional_bool(entry.get("is_member")),
         username=str(entry.get("username") or "").strip().lstrip("@"),
+        group_type=_json_int(entry.get("group_type")),
     )
 
 

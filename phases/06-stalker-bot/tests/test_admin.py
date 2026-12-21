@@ -51,7 +51,9 @@ class AdminPanelTests(unittest.TestCase):
         self.api = FakeAPI()
         self.db = Storage(Path(self.temp.name) / "bot.db")
         self.db.set_media("sticker", "welcome", "old-file-id")
-        self.settings = Settings(admin_ids=(42,), support_id="@support")
+        self.settings = Settings(
+            admin_ids=(42,), support_id="@support", state_dir=Path(self.temp.name),
+        )
         self.handlers = BotHandlers(
             self.api, load_assets(ASSETS_DIR),
             logging.getLogger(f"admin-test-{id(self)}"),

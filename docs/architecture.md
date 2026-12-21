@@ -169,6 +169,7 @@ output: user start (Wellcome sticker + text + feature menu), user feature menus
         + admin panel (messages/media/broadcast/features/users)
         + global search results (deduped, typed, linked, 10 per page)
         + live stalk report (mutual groups + target messages via Bale RPC)
+        + last-search archive and recent-activity reports (small local JSON, no backend)
         + sendSticker with stored file_id (no user-facing GIF in this version)
 future: reactions, friends and channel membership
 ```
@@ -181,6 +182,7 @@ future: reactions, friends and channel membership
 - مدیریت رسانه هم استیکر و هم گیف را با `file_id` پوشش می‌دهد؛ ارسال گیف به کاربر در این نسخه غیرفعال است.
 - جست‌وجوی سراسری از `SearchMessages`/`SearchMessageMore` روی همهٔ توکن‌های کاربری استفاده می‌کند؛ نتایج در حافظه می‌مانند، با `(peer, rid)` یکتا و بر اساس ارتباط/تازگی مرتب می‌شوند. داده‌ای در دیتابیس ذخیره نمی‌شود.
 - گزارش استاک زنده و مستقل از فازهای دیگر است: `LiveStalkService` با سشن‌های کاربری خود بات پروفایل و گروه‌های مشترک را می‌گیرد و پیام‌های هدف را با `SearchMessages`/`LoadHistory` جمع می‌کند. چک رضایت و فهرست درخواست‌کننده برای استاک حذف شده و نمایش فقط در گفت‌وگوی خصوصی است.
+- آرشیو برای هر کاربر فقط آخرین جست‌وجو را در `state/last_searches.json` نگه می‌دارد و گزارش‌ها سه عملکرد آخر را از `state/activity.json` نشان می‌دهند؛ هر دو JSON محلی و git-ignored هستند.
 - گزارش‌ها به درخواست‌کنندهٔ سازنده متصل‌اند؛ خروجی‌های دانلود در `state/stalk_exports/` ساخته می‌شوند و فایل‌های `state/` در Git قرار نمی‌گیرند.
 - واکنش‌ها، دوستان و تشخیص کانال هنوز در مسیر آینده‌اند؛ لینک مستقیم هر پیام هنگام جمع‌آوری استخراج می‌شود.
 - دارایی‌ها عمومی‌اند؛ `state/`، `data/`، `_notes/`، `_backup/`، `logs/` و `.env` خارج از گیت می‌مانند.

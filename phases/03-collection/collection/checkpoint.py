@@ -224,7 +224,10 @@ class Checkpoint:
             existing = saved.get(group_id)
             if existing is None:
                 continue
-            for key, value in (("username", ref.username), ("title", ref.title)):
+            for key, value in (
+                ("username", ref.username), ("title", ref.title),
+                ("group_type", ref.group_type),
+            ):
                 if value and existing.get(key) != value:
                     existing[key] = value
                     changed = True
@@ -306,6 +309,7 @@ class Checkpoint:
             "group_id": group.group_id,
             "title": group.title,
             "username": group.username,
+            "group_type": group.group_type,
             "access_hash": group.access_hash,
             "members_count": group.members_count,
             "is_member": group.is_member,

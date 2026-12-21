@@ -448,6 +448,7 @@ async def _collect_group_pages(
                 since_date=settings.since_date,
                 sender_access_hash=sender_hash,
                 group_username=str(record.get("username") or handle.username or ""),
+                group_type=int(record.get("group_type", 0) or 0),
                 link_template=settings.message_link_template,
                 private_link_template=settings.private_message_link_template,
             )
@@ -463,6 +464,7 @@ async def _collect_group_pages(
                 since_date=settings.since_date,
                 sender_access_hash=sender_hash,
                 group_username=str(record.get("username") or handle.username or ""),
+                group_type=int(record.get("group_type", 0) or 0),
                 link_template=settings.message_link_template,
                 private_link_template=settings.private_message_link_template,
             )
