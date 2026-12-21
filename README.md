@@ -284,6 +284,8 @@ cd "..\06-stalker-bot";       python -m stalker_bot --list-assets               
 
 هر پوشه README اختصاصی خودش را دارد و ورودی/خروجی‌اش مستند شده است.
 
+**اجرای Persian Stalker بدون سرور:** Workflow آمادهٔ GitHub Actions در [`.github/workflows/stalker-bot.yml`](.github/workflows/stalker-bot.yml) است و مراحل کامل Secretها و Deploy در [`docs/deploy-github-actions.md`](docs/deploy-github-actions.md) قرار دارد.
+
 ---
 
 ## 🧪 استانداردهای مهندسی

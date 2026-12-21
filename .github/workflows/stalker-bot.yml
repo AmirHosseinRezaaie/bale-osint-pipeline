@@ -1,0 +1,124 @@
+name: Stalker Bot (Bale long polling)
+
+on:
+  schedule:
+    # GitHub-hosted jobs are capped at 6 hours. The bot runs for 5h45m,
+    # then saves its state and the next scheduled window starts.
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Never kill a running bot just because another scheduled window started.
+concurrency:
+  group: stalker-bot
+  cancel-in-progress: false
+
+jobs:
+  run:
+    name: Run Persian Stalker bot
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    env:
+      PYTHONUNBUFFERED: "1"
+      BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+      ADMIN_IDS: ${{ secrets.ADMIN_IDS }}
+      SUPPORT_ID: ${{ secrets.SUPPORT_ID }}
+      CHANNEL_URL: ${{ secrets.CHANNEL_URL }}
+      SEARCH_TOKEN: ${{ secrets.SEARCH_TOKEN }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: phases/06-stalker-bot/requirements.txt
+
+      - name: Ensure state directories
+        run: mkdir -p phases/06-stalker-bot/data phases/06-stalker-bot/state
+
+      - name: Restore bot state
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            phases/06-stalker-bot/data
+            phases/06-stalker-bot/state
+          key: stalker-state-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            stalker-state-
+
+      - name: Validate required secrets
+        env:
+          BOT_TOKEN_CHECK: ${{ secrets.BOT_TOKEN }}
+          ADMIN_IDS_CHECK: ${{ secrets.ADMIN_IDS }}
+          SEARCH_TOKEN_CHECK: ${{ secrets.SEARCH_TOKEN }}
+          SEARCH_TOKENS_CHECK: ${{ secrets.SEARCH_TOKENS }}
+        shell: bash
+        run: |
+          if [ -z "$BOT_TOKEN_CHECK" ]; then
+            echo "::error::Repository secret BOT_TOKEN is required."
+            exit 1
+          fi
+          if [ -z "$ADMIN_IDS_CHECK" ]; then
+            echo "::warning::ADMIN_IDS is empty; the admin panel will be unavailable."
+          fi
+          if [ -z "$SEARCH_TOKEN_CHECK" ] && [ -z "$SEARCH_TOKENS_CHECK" ]; then
+            echo "::warning::No SEARCH_TOKEN or SEARCH_TOKENS secret; search and live stalk are disabled."
+          fi
+
+      - name: Install dependencies
+        working-directory: phases/06-stalker-bot
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Prepare local session tokens
+        working-directory: phases/06-stalker-bot
+        shell: bash
+        env:
+          SEARCH_TOKENS_SECRET: ${{ secrets.SEARCH_TOKENS }}
+        run: |
+          mkdir -p sessions
+          chmod 700 sessions
+          if [ -n "$SEARCH_TOKENS_SECRET" ]; then
+            printf '%s\n' "$SEARCH_TOKENS_SECRET" > sessions/tokens.txt
+            chmod 600 sessions/tokens.txt
+          fi
+
+      - name: Seed sticker file IDs (optional)
+        working-directory: phases/06-stalker-bot
+        shell: bash
+        env:
+          STICKER_IDS_SECRET: ${{ secrets.STICKER_IDS_JSON }}
+        run: |
+          if [ -n "$STICKER_IDS_SECRET" ] && [ ! -f state/sticker_ids.json ]; then
+            printf '%s' "$STICKER_IDS_SECRET" > state/sticker_ids.json
+            chmod 600 state/sticker_ids.json
+          fi
+
+      - name: Run bot (long polling window)
+        id: bot
+        working-directory: phases/06-stalker-bot
+        shell: bash
+        run: |
+          set +e
+          timeout --signal=TERM --kill-after=30s 345m python -m stalker_bot
+          status=$?
+          if [ "$status" -eq 124 ] || [ "$status" -eq 143 ]; then
+            echo "The polling window ended; the state will be saved."
+            exit 0
+          fi
+          exit "$status"
+
+      - name: Save bot state
+        if: always() && steps.bot.outcome == 'success'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            phases/06-stalker-bot/data
+            phases/06-stalker-bot/state
+          key: stalker-state-${{ github.run_id }}-${{ github.run_attempt }}

@@ -357,6 +357,13 @@ $RECYCLE.BIN/
 !/docs/*.md
 !/docs/**/*.md
 
+# GitHub Actions workflows only; everything else under .github stays private.
+!/.github/
+/.github/*
+!/.github/workflows/
+/.github/workflows/*
+!/.github/workflows/*.yml
+
 # -----------------------------------------------------------------------------
 # 12. PUBLIC PHASE DOCUMENTATION
 # -----------------------------------------------------------------------------

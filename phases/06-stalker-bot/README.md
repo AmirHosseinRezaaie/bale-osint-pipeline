@@ -299,6 +299,10 @@ python -m stalker_bot --max-updates 5
 
 سپس در بله به بات `/start` بده و دکمه‌ها را امتحان کن.
 
+### ☁️ اجرا روی GitHub Actions (بدون سرور)
+
+Workflow آمادهٔ اجرای بدون VPS در [`.github/workflows/stalker-bot.yml`](../../.github/workflows/stalker-bot.yml) قرار دارد. این Workflow هر ۶ ساعت یک نوبت ۵h45m اجرا می‌کند، توکن‌ها را از GitHub Secrets می‌خواند و وضعیت را با Actions cache نگه می‌دارد. مراحل کامل Deploy و Secretهای لازم در [`docs/deploy-github-actions.md`](../../docs/deploy-github-actions.md) آمده است.
+
 ## ⚙️ تنظیمات
 
 | متغیر | پیش‌فرض | توضیح |
