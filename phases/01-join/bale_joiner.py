@@ -19,7 +19,9 @@ Design rules
 ------------
 * One explicit CLI target == one explicit join request.  There is no hidden
   mass-join list and no automatic discovery here.
-* The destination is resolved and printed *before* joining.
+* The destination is resolved and printed *before* joining when Bale exposes it.
+  An explicit invite token is still submitted to JoinGroup if Bale hides the
+  preview; membership is verified independently afterward.
 * Membership is verified independently after the join RPC, because bale-sdk
   hides some server errors behind empty protobuf responses.
 * Username matches are only accepted when GetFullGroup confirms the exact
@@ -42,9 +44,13 @@ import logging
 import logging.handlers
 import os
 import re
+import shutil
 import shlex
+import subprocess
 import sys
+import tempfile
 import time
+import urllib.request
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -55,6 +61,13 @@ BASE_DIR = Path(__file__).resolve().parent
 LOG_DIR = BASE_DIR / "logs"
 TOKEN_FILE = BASE_DIR / ".bale_token"
 RESULTS_FILE = LOG_DIR / "results.jsonl"
+
+# Current Bale web client build, observed on web.bale.ai on 2026-12-24.
+# bale-sdk 0.1.1 still sends 155103 and Bale rejects that build during phone
+# login with an "update Bale" message instead of sending the SMS code.
+BALE_WEB_APP_VERSION = "199482"
+
+CHROME_LOGIN_URL = "https://web.bale.ai/"
 
 GROUPS_SVC = "bale.groups.v1.Groups"
 
@@ -211,6 +224,7 @@ class Destination:
     access_hash: int = 0
     nick: Optional[str] = None
     via: str = ""
+    previewed: bool = True
 
 
 @dataclass
@@ -749,13 +763,31 @@ class Joiner:
         request.token = token
         response, empty = await self.call(GROUPS_SVC, "GetGroupPreview", request)
         if empty or response is None or not response.HasField("group"):
-            raise TargetError(
-                "invite preview returned no destination. The token may be invalid/expired, "
-                "or Bale may have hidden a server error behind an empty response."
+            # Bale hides the preview for some private groups even though the
+            # explicit invite token can still join them.  Keep the token-based
+            # join available, but let the caller know the destination is not
+            # confirmed before the join RPC.
+            log.info(
+                "invite preview returned no destination; will still try JoinGroup "
+                "with the explicit invite token and verify membership afterward"
+            )
+            return Destination(
+                id=0,
+                title="",
+                kind="group",
+                members=None,
+                is_member=None,
+                via="invite preview unavailable",
+                previewed=False,
             )
         destination = _destination_from_group(response.group, via="invite preview")
         if not destination.id:
-            raise TargetError("invite preview returned a destination without an id")
+            log.info(
+                "invite preview returned a destination without an id; will still try "
+                "JoinGroup with the explicit invite token"
+            )
+            destination.via = "invite preview had no id"
+            destination.previewed = False
         return destination
 
     async def resolve(self, target: Target) -> Destination:
@@ -920,6 +952,12 @@ class Joiner:
             )
 
         if self.dry_run:
+            if target.kind == "invite" and not destination.previewed:
+                return self._result(
+                    target, "NOT_FOUND",
+                    "invite preview returned no destination; dry-run did not attempt to join",
+                    elapsed=time.monotonic() - started,
+                )
             return self._result(
                 target, "DRY_RUN", "resolved only; no join request was sent",
                 destination, time.monotonic() - started,
@@ -983,6 +1021,50 @@ def save_token(token: str) -> None:
         pass
 
 
+def apply_bale_web_version(version: Optional[str] = None) -> str:
+    """Override bale-sdk's outdated web build number for phone login.
+
+    Set the BALE_APP_VERSION environment variable when Bale publishes a newer
+    web build.  The SDK's auth module has no public hook for this header, so
+    the small internal header factory is wrapped here instead of editing the
+    installed package.
+    """
+    from bale import auth
+
+    chosen = (version or os.getenv("BALE_APP_VERSION", "") or BALE_WEB_APP_VERSION).strip()
+    if not re.fullmatch(r"\d{4,9}", chosen):
+        raise JoinerError("BALE_APP_VERSION must be a numeric Bale web build number")
+    factory = getattr(auth, "_default_headers", None)
+    if not callable(factory):
+        log.warning("bale-sdk auth header hook not found; cannot override the web build number")
+        return chosen
+    if getattr(factory, "_bale_web_build", None) == chosen:
+        return chosen
+    original = getattr(factory, "_bale_original_headers", factory)
+
+    def headers() -> dict:
+        values = original()
+        values["app_version"] = chosen
+        values["mt_app_version"] = chosen
+        return values
+
+    headers._bale_original_headers = original  # type: ignore[attr-defined]
+    headers._bale_web_build = chosen  # type: ignore[attr-defined]
+    auth._default_headers = headers
+    log.info("Bale web build for phone login: %s", chosen)
+    return chosen
+
+
+def warn_if_env_token_differs(token: str) -> None:
+    env_token = os.getenv("BALE_TOKEN", "").strip()
+    if env_token and env_token != token:
+        log.warning(
+            "BALE_TOKEN is set in the environment/.env and takes priority over %s; "
+            "remove it or replace it with the new token before the next run",
+            TOKEN_FILE.name,
+        )
+
+
 def do_login(phone: Optional[str], save: bool = True) -> str:
     from bale import auth
 
@@ -992,13 +1074,431 @@ def do_login(phone: Optional[str], save: bool = True) -> str:
     if not digits:
         raise JoinerError("invalid phone number")
 
+    apply_bale_web_version()
     result = auth.login(int(digits), lambda: input("SMS code: ").strip())
     if save:
         save_token(result.access_token)
         log.info("login OK user_id=%s; token saved to %s", result.user_id, TOKEN_FILE.name)
+        warn_if_env_token_differs(result.access_token)
     else:
         log.warning("login OK (--no-save): token kept in memory only")
     return result.access_token
+
+
+# --------------------------------------------------------------------------- chrome login
+def find_chrome_executable() -> Optional[Path]:
+    """Locate Google Chrome, allowing an explicit CHROME_PATH override."""
+    override = os.getenv("CHROME_PATH", "").strip()
+    if override:
+        candidate = Path(override).expanduser()
+        return candidate if candidate.is_file() else None
+
+    candidates: list[Path] = []
+    if sys.platform.startswith("win"):
+        for name in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA", "PROGRAMW6432"):
+            base = os.getenv(name)
+            if base:
+                candidates.append(Path(base) / "Google" / "Chrome" / "Application" / "chrome.exe")
+        for name in ("chrome.exe", "chrome"):
+            found = shutil.which(name)
+            if found:
+                candidates.append(Path(found))
+    elif sys.platform == "darwin":
+        candidates.extend([
+            Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"),
+            Path.home() / "Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        ])
+    else:
+        for name in ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser"):
+            found = shutil.which(name)
+            if found:
+                candidates.append(Path(found))
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def _local_http_json(port: int, path: str) -> Any:
+    """Read a Chrome DevTools endpoint without sending it through a proxy."""
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    with opener.open(f"http://127.0.0.1:{port}{path}", timeout=5) as response:
+        return json.loads(response.read().decode("utf-8"))
+
+
+def _jwt_claims(token: str) -> Optional[dict]:
+    try:
+        payload = token.split(".")[1]
+        payload += "=" * (-len(payload) % 4)
+        claims = json.loads(base64.urlsafe_b64decode(payload))
+    except Exception:  # noqa: BLE001 - malformed tokens are ignored
+        return None
+    return claims if isinstance(claims, dict) else None
+
+
+def _valid_bale_token(token: str) -> bool:
+    parts = token.split(".")
+    if len(parts) != 3 or not all(parts):
+        return False
+    if not all(re.fullmatch(r"[A-Za-z0-9_-]+={0,2}", part) for part in parts):
+        return False
+    claims = _jwt_claims(token)
+    if claims is None:
+        return False
+    issuer = str(claims.get("iss") or "").lower()
+    if issuer and "bale.ai" not in issuer and "bale.im" not in issuer:
+        return False
+    if not issuer and "payload" not in claims:
+        return False
+    expiry = claims.get("exp")
+    if expiry is not None:
+        try:
+            if float(expiry) <= time.time():
+                return False
+        except (TypeError, ValueError):
+            pass
+    return True
+
+
+def _pick_browser_token(candidates: list[dict]) -> Optional[str]:
+    best_token: Optional[str] = None
+    best_score = -1
+    for candidate in candidates:
+        token = candidate.get("token") if isinstance(candidate, dict) else None
+        if not isinstance(token, str):
+            continue
+        token = token.strip()
+        if not _valid_bale_token(token):
+            continue
+        key = str(candidate.get("key") or "").lower()
+        source = str(candidate.get("source") or "").lower()
+        score = 0
+        if "token_bale" in key:
+            score += 500
+        if "access_token" in key:
+            score += 450
+        if source == "cookie":
+            score += 300
+        if not score:
+            score = 10
+        if score > best_score:
+            best_score, best_token = score, token
+    return best_token
+
+
+_BROWSER_TOKEN_JS = r"""
+(async () => {
+  const exactJwt = /^eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
+  const anyJwt = /eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/;
+  const seen = new Set();
+  const found = [];
+  const add = (source, key, token) => {
+    if (!token || seen.has(token)) return;
+    seen.add(token);
+    found.push({source, key: String(key || ''), token});
+  };
+  const extract = (value) => {
+    if (typeof value !== 'string') return null;
+    const text = value.trim();
+    if (!text) return null;
+    if (exactJwt.test(text)) return text;
+    const match = text.match(anyJwt);
+    return match ? match[0] : null;
+  };
+  const scan = (value, depth, key, callback) => {
+    if (depth > 5 || value === null || value === undefined) return;
+    if (typeof value === 'string') {
+      const token = extract(value);
+      if (token) callback(key, token);
+      return;
+    }
+    if (Array.isArray(value)) {
+      for (let i = 0; i < value.length && i < 1000; i++) {
+        scan(value[i], depth + 1, key + '[' + i + ']', callback);
+      }
+      return;
+    }
+    if (typeof value === 'object') {
+      let entries;
+      try { entries = Object.entries(value); } catch (err) { return; }
+      for (let i = 0; i < entries.length && i < 1000; i++) {
+        const pair = entries[i];
+        scan(pair[1], depth + 1, key ? key + '.' + pair[0] : pair[0], callback);
+      }
+    }
+  };
+  for (const label of ['localStorage', 'sessionStorage']) {
+    try {
+      const store = window[label];
+      for (let i = 0; i < store.length; i++) {
+        const key = store.key(i);
+        scan(store.getItem(key), 0, label + ':' + key, (where, token) => add(label, where, token));
+      }
+    } catch (err) {}
+  }
+  if (found.length) return found;
+  try {
+    if (window.indexedDB && indexedDB.databases) {
+      const databases = await indexedDB.databases();
+      for (const info of databases) {
+        if (!info || !info.name) continue;
+        let db;
+        try {
+          db = await new Promise((resolve, reject) => {
+            const request = indexedDB.open(info.name);
+            request.onsuccess = () => resolve(request.result);
+            request.onerror = () => reject(request.error);
+          });
+        } catch (err) { continue; }
+        try {
+          for (const storeName of Array.from(db.objectStoreNames)) {
+            try {
+              await new Promise((resolve) => {
+                const transaction = db.transaction(storeName, 'readonly');
+                const request = transaction.objectStore(storeName).openCursor();
+                let count = 0;
+                request.onsuccess = () => {
+                  const cursor = request.result;
+                  if (!cursor || count >= 2000) { resolve(); return; }
+                  count++;
+                  let keyText;
+                  try {
+                    keyText = typeof cursor.key === 'string' ? cursor.key : JSON.stringify(cursor.key);
+                  } catch (err) {
+                    keyText = String(cursor.key);
+                  }
+                  const prefix = 'idb:' + info.name + ':' + storeName + ':' + keyText;
+                  scan(cursor.value, 0, prefix, (where, token) => add('indexeddb', where, token));
+                  cursor.continue();
+                };
+                request.onerror = () => resolve();
+              });
+            } catch (err) {}
+          }
+        } finally {
+          db.close();
+        }
+      }
+    }
+  } catch (err) {}
+  return found;
+})()
+"""
+
+
+async def _cdp_call(ws: Any, request_id: int, method: str, params: Optional[dict] = None) -> dict:
+    await ws.send(json.dumps({"id": request_id, "method": method, "params": params or {}}))
+    while True:
+        raw = await asyncio.wait_for(ws.recv(), timeout=15)
+        message = json.loads(raw)
+        if message.get("id") == request_id:
+            if "error" in message:
+                error = message["error"]
+                raise JoinerError(f"Chrome debugging error for {method}: {error.get('message', error)}")
+            return message.get("result", {})
+
+
+def _bale_page_targets(port: int) -> list[dict]:
+    try:
+        targets = _local_http_json(port, "/json/list")
+    except Exception:  # noqa: BLE001 - Chrome may be starting or closing
+        return []
+    if not isinstance(targets, list):
+        return []
+    result = []
+    for target in targets:
+        if not isinstance(target, dict) or target.get("type") != "page":
+            continue
+        url = str(target.get("url") or "")
+        if re.match(r"^https://(?:[^/]+\.)?bale\.ai(?::\d+)?(?:/|$)", url, re.I):
+            result.append(target)
+    return result
+
+
+async def _read_browser_candidates(port: int) -> list[dict]:
+    import websockets
+
+    candidates: list[dict] = []
+    for target in _bale_page_targets(port):
+        ws_url = target.get("webSocketDebuggerUrl")
+        if not ws_url:
+            continue
+        try:
+            async with websockets.connect(
+                str(ws_url), proxy=None, max_size=None, open_timeout=5
+            ) as ws:
+                try:
+                    result = await _cdp_call(ws, 1, "Runtime.evaluate", {
+                        "expression": _BROWSER_TOKEN_JS,
+                        "awaitPromise": True,
+                        "returnByValue": True,
+                    })
+                    value = result.get("result", {}).get("value")
+                    if isinstance(value, list):
+                        for item in value:
+                            if isinstance(item, dict) and isinstance(item.get("token"), str):
+                                candidates.append(item)
+                except Exception:  # noqa: BLE001 - page may be loading or navigating
+                    pass
+                try:
+                    await _cdp_call(ws, 2, "Network.enable", {})
+                    cookie_result = await _cdp_call(ws, 3, "Network.getAllCookies", {})
+                    for cookie in cookie_result.get("cookies", []):
+                        value = cookie.get("value") if isinstance(cookie, dict) else None
+                        if not isinstance(value, str):
+                            continue
+                        token = value.strip()
+                        if not _valid_bale_token(token):
+                            continue
+                        name = str(cookie.get("name") or "")
+                        domain = str(cookie.get("domain") or "")
+                        if "bale" not in name.lower() and "bale" not in domain.lower():
+                            continue
+                        candidates.append({
+                            "source": "cookie",
+                            "key": f"{name}@{domain}",
+                            "token": token,
+                        })
+                except Exception:  # noqa: BLE001 - cookie access is best-effort
+                    pass
+        except Exception:  # noqa: BLE001 - target may have closed
+            continue
+        if any(_valid_bale_token(str(item.get("token") or "")) for item in candidates):
+            break
+    return candidates
+
+
+async def _wait_for_devtools(profile_dir: Path, proc: subprocess.Popen, timeout: float) -> tuple[int, str]:
+    port_file = profile_dir / "DevToolsActivePort"
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if proc.poll() is not None:
+            raise JoinerError(
+                "Chrome exited before its login window became ready. "
+                "Close any other Chrome window using this login profile and try again."
+            )
+        if port_file.is_file():
+            try:
+                lines = port_file.read_text(encoding="utf-8").splitlines()
+            except OSError:
+                lines = []
+            if len(lines) >= 2 and lines[0].strip().isdigit():
+                return int(lines[0].strip()), lines[1].strip()
+        await asyncio.sleep(0.2)
+    raise JoinerError("Chrome did not expose its debugging endpoint in time. Close the Chrome window and try again.")
+
+
+async def _wait_for_browser_token(port: int, proc: subprocess.Popen, timeout: float) -> str:
+    deadline = time.monotonic() + timeout
+    last_notice = 0.0
+    while time.monotonic() < deadline:
+        candidates = await _read_browser_candidates(port)
+        token = _pick_browser_token(candidates)
+        if token:
+            log.info("token detected in the Chrome session")
+            return token
+        if proc.poll() is not None:
+            raise JoinerError("Chrome was closed before the Bale login completed.")
+        now = time.monotonic()
+        if now - last_notice >= 30:
+            log.info("waiting for the Bale login in Chrome ...")
+            last_notice = now
+        await asyncio.sleep(1.0)
+    raise JoinerError("Timed out waiting for the Bale login in Chrome. Run --login-browser again.")
+
+
+async def _close_chrome(port: Optional[int], browser_ws: Optional[str], proc: subprocess.Popen) -> None:
+    if port and browser_ws:
+        try:
+            import websockets
+            async with websockets.connect(
+                f"ws://127.0.0.1:{port}{browser_ws}", proxy=None, max_size=None, open_timeout=5
+            ) as ws:
+                await ws.send(json.dumps({"id": 1, "method": "Browser.close"}))
+                try:
+                    await asyncio.wait_for(ws.recv(), timeout=3)
+                except Exception:  # noqa: BLE001 - Chrome may close the socket while shutting down
+                    pass
+        except Exception:  # noqa: BLE001 - fall back to terminating the launched process
+            pass
+    if proc.poll() is None:
+        try:
+            proc.terminate()
+        except OSError:
+            pass
+        try:
+            await asyncio.to_thread(proc.wait, 5)
+        except subprocess.TimeoutExpired:
+            try:
+                proc.kill()
+            except OSError:
+                pass
+            try:
+                await asyncio.to_thread(proc.wait, 5)
+            except Exception:  # noqa: BLE001
+                pass
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def _remove_temp_profile(profile_dir: Path) -> None:
+    for _ in range(10):
+        try:
+            shutil.rmtree(profile_dir)
+            return
+        except FileNotFoundError:
+            return
+        except OSError:
+            time.sleep(0.3)
+    log.warning("could not remove the temporary Chrome login profile: %s", profile_dir)
+
+
+async def _browser_login_async(chrome: Path, profile_dir: Path, timeout: float) -> str:
+    args = [
+        str(chrome),
+        "--remote-debugging-port=0",
+        "--remote-debugging-address=127.0.0.1",
+        f"--user-data-dir={profile_dir}",
+        "--no-first-run",
+        "--no-default-browser-check",
+        "--new-window",
+        CHROME_LOGIN_URL,
+    ]
+    try:
+        proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError as exc:
+        raise JoinerError(f"Could not start Google Chrome: {exc}") from exc
+
+    port: Optional[int] = None
+    browser_ws: Optional[str] = None
+    try:
+        port, browser_ws = await _wait_for_devtools(profile_dir, proc, 30.0)
+        print("Chrome opened. Log in to Bale in the Chrome window (phone + SMS code).", flush=True)
+        print(
+            "Keep 'remember me' enabled if offered; the token is saved automatically and Chrome then closes.",
+            flush=True,
+        )
+        return await _wait_for_browser_token(port, proc, timeout)
+    finally:
+        await _close_chrome(port, browser_ws, proc)
+
+
+def do_browser_login(timeout: float = 600.0) -> str:
+    """Log in visually in a real Chrome window and return the Bale token."""
+    chrome = find_chrome_executable()
+    if chrome is None:
+        raise JoinerError(
+            "Google Chrome was not found. Install Chrome or set CHROME_PATH to the chrome executable."
+        )
+    profile_dir = Path(tempfile.mkdtemp(prefix="bale-chrome-login-"))
+    try:
+        token = asyncio.run(_browser_login_async(chrome, profile_dir, timeout))
+    finally:
+        _remove_temp_profile(profile_dir)
+    save_token(token)
+    log.info("browser login OK; token saved to %s", TOKEN_FILE.name)
+    warn_if_env_token_differs(token)
+    return token
 
 
 def pick_token(args: argparse.Namespace) -> Optional[str]:
@@ -1278,7 +1778,14 @@ def build_parser() -> argparse.ArgumentParser:
         epilog='Example: python bale_joiner.py "@example_group"',
     )
     parser.add_argument("targets", nargs="*", help="@username, ble.ir/name, ble.ir/join/TOKEN, or invite:TOKEN")
-    parser.add_argument("--login", action="store_true", help="login with phone + SMS code and save the token")
+    parser.add_argument("--login", action="store_true",
+                        help="login with phone + SMS code, save the token, and then process targets")
+    parser.add_argument("--login-only", action="store_true",
+                        help="login with phone + SMS code, save the token, and exit without processing targets")
+    parser.add_argument("--login-browser", action="store_true",
+                        help="open real Chrome, log in there manually, and save the browser-issued token")
+    parser.add_argument("--browser-timeout", type=float, default=600.0,
+                        help="seconds to wait for the manual login in Chrome (default: 600)")
     parser.add_argument("--phone", help="phone number for --login (international form)")
     parser.add_argument("--no-save", action="store_true", help="with --login: keep the token in memory only")
     parser.add_argument("--token", help="access token (default: BALE_TOKEN or .bale_token)")
@@ -1304,6 +1811,32 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     setup_logging(args.verbose)
+
+    if args.login_browser:
+        if args.browser_timeout <= 0:
+            parser.error("--browser-timeout must be positive")
+        try:
+            do_browser_login(timeout=args.browser_timeout)
+        except JoinerError as exc:
+            log.error("%s", exc)
+            return 2
+        except (EOFError, KeyboardInterrupt):
+            log.error("login cancelled")
+            return 130
+        log.info("browser login complete; exiting without processing targets")
+        return 0
+
+    if args.login_only:
+        try:
+            do_login(args.phone, save=not args.no_save)
+        except JoinerError as exc:
+            log.error("%s", exc)
+            return 2
+        except (EOFError, KeyboardInterrupt):
+            log.error("login cancelled")
+            return 130
+        log.info("login complete; token saved; exiting without processing targets")
+        return 0
 
     checkpoint = None
     input_path: Optional[Path] = None
@@ -1370,7 +1903,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     if not token:
         token = pick_token(args) or ""
     if not token:
-        log.error("no Bale token found. Run: python bale_joiner.py --login")
+        log.error("no Bale token found. Run: python bale_joiner.py --login-only or --login-browser")
         return 2
 
     if input_path is not None:

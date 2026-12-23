@@ -10,7 +10,9 @@ import sys
 import csv
 import json
 import base64
+import os
 import tempfile
+import time
 import unittest
 from types import SimpleNamespace
 from pathlib import Path
@@ -21,6 +23,69 @@ sys.path.insert(0, str(PROJECT_DIR))
 
 import bale_joiner as joiner  # noqa: E402
 from bale import bale_pb2 as pb  # noqa: E402
+from bale import auth as bale_auth  # noqa: E402
+
+
+class LoginCompatTests(unittest.TestCase):
+    @staticmethod
+    def _jwt(issuer: str = "https://web.bale.ai", expires_in: int = 3600) -> str:
+        header = base64.urlsafe_b64encode(
+            json.dumps({"alg": "RS256", "typ": "JWT"}).encode()
+        ).decode().rstrip("=")
+        payload = base64.urlsafe_b64encode(
+            json.dumps({"iss": issuer, "exp": int(time.time()) + expires_in, "payload": "x"}).encode()
+        ).decode().rstrip("=")
+        return f"{header}.{payload}.signature"
+
+    def test_default_web_build_is_injected_into_auth_headers(self):
+        original = bale_auth._default_headers
+        self.addCleanup(setattr, bale_auth, "_default_headers", original)
+        with mock.patch.dict(os.environ, {"BALE_APP_VERSION": ""}):
+            chosen = joiner.apply_bale_web_version()
+        self.assertEqual(chosen, joiner.BALE_WEB_APP_VERSION)
+        headers = bale_auth._default_headers()
+        self.assertEqual(headers["app_version"], chosen)
+        self.assertEqual(headers["mt_app_version"], chosen)
+        self.assertEqual(headers["browser_type"], "1")
+
+    def test_bale_app_version_env_overrides_the_default(self):
+        original = bale_auth._default_headers
+        self.addCleanup(setattr, bale_auth, "_default_headers", original)
+        with mock.patch.dict(os.environ, {"BALE_APP_VERSION": "200001"}):
+            chosen = joiner.apply_bale_web_version()
+        self.assertEqual(chosen, "200001")
+        self.assertEqual(bale_auth._default_headers()["app_version"], "200001")
+
+    def test_login_only_exits_without_processing_targets(self):
+        with mock.patch.object(joiner, "load_env_file"), \
+             mock.patch.object(joiner, "setup_logging"), \
+             mock.patch.object(joiner, "do_login", return_value="new-token") as login:
+            result = joiner.main(["--login-only", "--phone", "989120000000"])
+        self.assertEqual(result, 0)
+        login.assert_called_once_with("989120000000", save=True)
+
+    def test_browser_token_must_belong_to_bale(self):
+        bale_token = self._jwt()
+        other_token = self._jwt("https://accounts.google.com")
+        self.assertTrue(joiner._valid_bale_token(bale_token))
+        self.assertFalse(joiner._valid_bale_token(other_token))
+        self.assertFalse(joiner._valid_bale_token(self._jwt(expires_in=-60)))
+
+    def test_browser_token_prefers_access_token_cookie(self):
+        token = self._jwt()
+        candidates = [
+            {"source": "indexeddb", "key": "idb:db:store:some_token", "token": self._jwt()},
+            {"source": "cookie", "key": "access_token@.bale.ai", "token": token},
+        ]
+        self.assertEqual(joiner._pick_browser_token(candidates), token)
+
+    def test_browser_login_flag_exits_without_targets(self):
+        with mock.patch.object(joiner, "load_env_file"), \
+             mock.patch.object(joiner, "setup_logging"), \
+             mock.patch.object(joiner, "do_browser_login", return_value="browser-token") as login:
+            result = joiner.main(["--login-browser"])
+        self.assertEqual(result, 0)
+        login.assert_called_once_with(timeout=600.0)
 
 
 class ParseTargetTests(unittest.TestCase):
@@ -416,9 +481,25 @@ class JoinFlowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["status"], "ALREADY_MEMBER")
         self.assertEqual(client.join_invite_calls, 0)
 
-    async def test_empty_preview_is_not_found(self):
+    async def test_empty_preview_still_attempts_invite_join(self):
         client = FakeBale(empty_preview=True)
         result = await joiner.Joiner(client, timeout=1, attempts=1).join_target(
+            joiner.parse_target("invite:AbC_123-xyz")
+        )
+        self.assertEqual(result["status"], "JOINED")
+        self.assertEqual(client.join_invite_calls, 1)
+
+    async def test_empty_preview_and_empty_join_is_uncertain(self):
+        client = FakeBale(empty_preview=True, empty_join=True)
+        result = await joiner.Joiner(client, timeout=1, attempts=1).join_target(
+            joiner.parse_target("invite:AbC_123-xyz")
+        )
+        self.assertEqual(result["status"], "UNCERTAIN")
+        self.assertEqual(client.join_invite_calls, 1)
+
+    async def test_dry_run_with_empty_preview_does_not_join(self):
+        client = FakeBale(empty_preview=True)
+        result = await joiner.Joiner(client, timeout=1, attempts=1, dry_run=True).join_target(
             joiner.parse_target("invite:AbC_123-xyz")
         )
         self.assertEqual(result["status"], "NOT_FOUND")
