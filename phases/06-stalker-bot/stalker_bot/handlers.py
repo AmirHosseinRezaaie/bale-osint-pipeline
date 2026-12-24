@@ -37,8 +37,10 @@ from .search import (
     SearchOutcome,
     filter_hits,
     paginate,
+    refresh_hit_links,
     render_search_page,
     safe_keyword,
+    sort_hits,
 )
 from .live import LiveStalkService
 from .storage import Storage
@@ -327,7 +329,9 @@ class BotHandlers:
             return
         if filter_key not in SEARCH_FILTERS:
             filter_key = "all"
-        filtered = filter_hits(session["hits"], filter_key)
+        # Public (linked) results always occupy the first pages; private peers
+        # without a usable link are pushed to the final pages.
+        filtered = sort_hits(filter_hits(session["hits"], filter_key))
         page_hits, current, pages = paginate(filtered, page, self.settings.search_page_size)
         text = render_search_page(
             session["keyword"], page_hits,
@@ -345,7 +349,7 @@ class BotHandlers:
         session_id = uuid.uuid4().hex[:8]
         self.search_sessions[session_id] = {
             "keyword": entry["keyword"],
-            "hits": list(entry.get("hits") or []),
+            "hits": refresh_hit_links(entry.get("hits") or [], self.settings),
             "owner": user_id,
             "archived": True,
         }

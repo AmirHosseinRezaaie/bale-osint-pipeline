@@ -2,8 +2,11 @@
 
 The search itself mirrors what the Bale client shows: a flat text query sent via
 ``SearchMessages`` / ``SearchMessageMore`` across every user token. Results are
-deduplicated, classified, sorted by relevance/activity and rendered with the
-keyword as a clickable Bale link.
+deduplicated, classified and sorted with public results first (so every page
+starts with clickable messages), then by relevance/activity.
+
+Only messages from public channels/groups have usable Bale links. Private groups
+and direct chats are shown without a link and are pushed to the final pages.
 
 Search result state is intentionally kept in memory only; the bot does not store
 searched messages in SQLite.
@@ -404,15 +407,18 @@ def _peer_category(peer_type: int, peer_id: int, groups: dict[int, dict[str, Any
 
 
 def _build_link(settings: Settings, peer_type: int, peer_id: int, nick: str,
-                rid: int, date: int, peer_kind: str = "") -> str:
-    # Bale's public web only exposes channel posts; groups use the private
-    # conversation route even when Bale reports a nickname for them.
-    if nick and peer_kind in {"", "channel"}:
-        return settings.search_link_template.format(
-            nick=nick, rid=rid, peer_id=peer_id, peer_type=peer_type, date=date,
-        )
-    return settings.search_private_link_template.format(
-        nick="", rid=rid, peer_id=peer_id, peer_type=peer_type, date=date,
+                rid: int, date: int) -> str:
+    """Return a public message link, or ``""`` when the peer is not public.
+
+    Bale's private-group/direct-chat routes do not make a message reachable for
+    other users, so those results must stay unlinked instead of producing a
+    link that ends in "message does not exist".
+    """
+    nick = safe_nick(nick)
+    if peer_type != PEER_CHANNEL or not nick:
+        return ""
+    return settings.search_link_template.format(
+        nick=nick, rid=rid, peer_id=peer_id, peer_type=peer_type, date=date,
     )
 
 
@@ -458,7 +464,7 @@ def _make_hit(
         primary = "text"
 
     score = text.casefold().count(keyword.casefold()) if keyword else 0
-    link = _build_link(settings, peer_type, peer_id, nick, rid, date, kind)
+    link = _build_link(settings, peer_type, peer_id, nick, rid, date)
     return SearchHit(
         rid=rid,
         date=date,
@@ -510,9 +516,19 @@ def dedupe_hits(hits: Iterable[SearchHit]) -> list[SearchHit]:
     for hit in hits:
         key = (hit.peer_type, hit.peer_id, hit.rid)
         existing = unique.get(key)
-        richness = (bool(hit.peer_username), bool(hit.peer_title), bool(hit.sender_name))
+        richness = (
+            bool(hit.link),
+            bool(hit.peer_username),
+            bool(hit.peer_title),
+            bool(hit.sender_name),
+        )
         existing_richness = (
-            (bool(existing.peer_username), bool(existing.peer_title), bool(existing.sender_name))
+            (
+                bool(existing.link),
+                bool(existing.peer_username),
+                bool(existing.peer_title),
+                bool(existing.sender_name),
+            )
             if existing is not None else None
         )
         if existing is None or (hit.score, hit.date, richness) > (
@@ -522,10 +538,33 @@ def dedupe_hits(hits: Iterable[SearchHit]) -> list[SearchHit]:
 
 
 def sort_hits(hits: Iterable[SearchHit]) -> list[SearchHit]:
+    """Put linkable (public) results first, then rank by relevance/activity."""
     return sorted(
         hits,
-        key=lambda hit: (-hit.score, -hit.date, hit.peer_type, hit.peer_id, hit.rid),
+        key=lambda hit: (
+            0 if hit.link else 1,
+            -hit.score,
+            -hit.date,
+            hit.peer_type,
+            hit.peer_id,
+            hit.rid,
+        ),
     )
+
+
+def refresh_hit_links(hits: Iterable[SearchHit], settings: Settings) -> list[SearchHit]:
+    """Rebuild links from the stored peer fields.
+
+    Older archive entries may still contain a private ``/c/`` link. Rebuilding
+    them from ``peer_username`` guarantees that only public peers stay linked.
+    """
+    refreshed = list(hits)
+    for hit in refreshed:
+        hit.peer_username = safe_nick(hit.peer_username)
+        hit.link = _build_link(
+            settings, hit.peer_type, hit.peer_id, hit.peer_username, hit.rid, hit.date,
+        )
+    return refreshed
 
 
 def filter_hits(hits: Iterable[SearchHit], filter_key: str) -> list[SearchHit]:
@@ -775,7 +814,7 @@ class SearchEngine:
             hit.peer_title = str(info.get("title") or "")
             hit.peer_username = nick
             hit.link = _build_link(
-                self.settings, hit.peer_type, hit.peer_id, nick, hit.rid, hit.date, kind,
+                self.settings, hit.peer_type, hit.peer_id, nick, hit.rid, hit.date,
             )
             content_types = set(hit.types) - {"group", "channel", "bot", "chat"}
             hit.types = frozenset(content_types | {kind})

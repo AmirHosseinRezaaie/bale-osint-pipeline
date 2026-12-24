@@ -50,15 +50,21 @@ class StalkReportTests(unittest.TestCase):
         self.assertEqual(report.message_count, 3)
         self.assertEqual(report.public_group_count, 1)
         self.assertEqual(report.type_counts["text"], 1)
-        self.assertEqual(report.messages[0]["link"], "https://ble.ir/c/20/3/300")
-        self.assertEqual(report.messages[1]["link"], "https://ble.ir/public_room/2/200")
+        # Public messages come first (newest first within the linked group);
+        # private-group messages have no link and therefore land on the last pages.
+        self.assertEqual([item["rid"] for item in report.messages], [2, 1, 3])
+        self.assertEqual(report.messages[0]["link"], "https://ble.ir/public_room/2/200")
+        self.assertEqual(report.messages[1]["link"], "https://ble.ir/public_room/1/100")
+        self.assertEqual(report.messages[2]["link"], "")
 
     def test_renderers_and_exports(self):
         report = self.report
         self.assertIn("تعداد پیام‌ها: 3", render_deep(report))
         self.assertIn("متن: 1", render_types(report))
         self.assertIn("@public\\_room", render_groups(report, 1, 1)[0])
-        self.assertIn("hello", render_messages(report, 1, 10)[0])
+        rendered = render_messages(report, 1, 10)[0]
+        self.assertIn("[hello](https://ble.ir/public_room/1/100)", rendered)
+        self.assertNotIn("https://ble.ir/c/", rendered)
         for fmt in ("csv", "json", "html", "txt"):
             path = export_report(report, fmt, self.root / f"report.{fmt}")
             self.assertTrue(path.is_file())

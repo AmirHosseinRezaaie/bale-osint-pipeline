@@ -16,19 +16,22 @@ from stalker_bot.search import (
     filter_hits,
     load_search_tokens,
     paginate,
+    refresh_hit_links,
     render_search_page,
     snippet_for,
     sort_hits,
 )
 
 
-def hit(rid=1, score=1, date=100, category="text", types=("text", "channel")):
+def hit(rid=1, score=1, date=100, category="text", types=("text", "channel"),
+        link=None, username="sample_channel"):
     return SearchHit(
         rid=rid, date=date, peer_type=2, peer_id=5, peer_kind="channel",
-        peer_title="Channel", peer_username="sample_channel", sender_id=7,
+        peer_title="Channel", peer_username=username, sender_id=7,
         sender_name="Sender", text=f"hello {rid}", snippet=f"hello {rid}",
         category=category, types=frozenset(types),
-        link=f"https://ble.ir/sample_channel/{rid}", score=score,
+        link=f"https://ble.ir/sample_channel/{rid}" if link is None else link,
+        score=score,
     )
 
 
@@ -47,6 +50,22 @@ class SearchPureTests(unittest.TestCase):
             hit(rid=3, score=2, date=200),
         ])
         self.assertEqual([item.rid for item in result], [3, 2, 1])
+
+    def test_sort_puts_unlinked_results_on_the_final_pages(self):
+        result = sort_hits([
+            hit(rid=1, score=9, link=""),
+            hit(rid=2, score=1),
+            hit(rid=3, score=5, link=""),
+            hit(rid=4, score=2),
+        ])
+        self.assertEqual([item.rid for item in result], [4, 2, 1, 3])
+
+    def test_refresh_hit_links_only_keeps_public_links(self):
+        private = hit(rid=9, link="https://ble.ir/c/5/9/100", username="")
+        public = hit(rid=10, link="https://ble.ir/c/5/10/100")
+        refreshed = refresh_hit_links([private, public], Settings())
+        self.assertEqual(refreshed[0].link, "")
+        self.assertEqual(refreshed[1].link, "https://ble.ir/sample_channel/10/100")
 
     def test_filter_and_paginate(self):
         hits = [
@@ -178,7 +197,34 @@ class SearchExtractionTests(unittest.TestCase):
         self.assertEqual(hits[0].link, "https://ble.ir/sample_channel/123/1000")
         self.assertEqual(hits[1].category, "photo")
         self.assertIn("photo", hits[1].types)
-        self.assertEqual(hits[1].link, "https://ble.ir/c/6/456/2000")
+        self.assertEqual(hits[1].link, "")
+
+    def test_public_group_is_linked_and_private_group_is_not(self):
+        from stalker_bot.search import extract_hits
+
+        response = pb.T_iF_88717()
+        public = response.searchResults.add().result
+        public.peer.type = 2
+        public.peer.id = 10
+        public.rid = 11
+        public.date = 1100
+        public.content.textMessage.text = "public group message"
+        group = response.groups.add()
+        group.id = 10
+        group.title = "Public Group"
+        group.groupType = 0
+        group.nick.value = "public_group"
+
+        private = response.searchResults.add().result
+        private.peer.type = 2
+        private.peer.id = 20
+        private.rid = 22
+        private.date = 2200
+        private.content.textMessage.text = "private group message"
+
+        hits, _, _ = extract_hits(response, "group", {}, {}, Settings())
+        self.assertEqual(hits[0].link, "https://ble.ir/public_group/11/1100")
+        self.assertEqual(hits[1].link, "")
 
     def test_global_query_uses_text_and_scope(self):
         from stalker_bot.search import _build_query

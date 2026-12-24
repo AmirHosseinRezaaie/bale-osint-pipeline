@@ -89,6 +89,7 @@ class Settings:
     search_timeout: float = 20.0
     search_concurrency: int = 4
     search_link_template: str = "https://ble.ir/{nick}/{rid}/{date}"
+    # Legacy setting kept for old .env files; private peers are never linked now.
     search_private_link_template: str = "https://ble.ir/c/{peer_id}/{rid}/{date}"
     # Live stalk collection uses the bot's own user-session tokens.
     stalk_max_pages: int = 10

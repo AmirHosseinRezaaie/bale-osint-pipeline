@@ -381,11 +381,12 @@ def _build_query(group_id: int, group_access_hash: int, sender_uid: int) -> Any:
 
 def _message_link(
     group_id: int, username: str | None, rid: int, date: int,
-    link_template: str, private_link_template: str,
+    link_template: str,
 ) -> str:
     nick = str(username or "").strip().lstrip("@")
-    template = link_template if nick else private_link_template
-    return template.format(
+    if not nick or not rid or not date:
+        return ""
+    return link_template.format(
         nick=nick, username=nick, rid=rid, date=date,
         group_id=group_id, peer_id=group_id,
     )
@@ -407,7 +408,7 @@ def _message_record(
         "media": media,
         "link": _message_link(
             group_id, group_username, int(rid or 0), int(date or 0),
-            settings.search_link_template, settings.search_private_link_template,
+            settings.search_link_template,
         ),
         "reply_to_rid": reply_to_rid,
         "edited_at": edited_at,
@@ -628,7 +629,6 @@ class LiveStalkService:
                 messages=messages,
                 generated_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
                 public_link_template=self.settings.search_link_template,
-                private_link_template=self.settings.search_private_link_template,
             )
         finally:
             try:

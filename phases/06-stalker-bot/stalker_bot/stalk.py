@@ -136,9 +136,13 @@ def build_report(
     *,
     generated_at: str = "",
     public_link_template: str = "https://ble.ir/{nick}/{rid}/{date}",
-    private_link_template: str = "https://ble.ir/c/{peer_id}/{rid}/{date}",
+    private_link_template: str = "",
 ) -> StalkReport:
-    """Build the render model from live collection output."""
+    """Build the render model from live collection output.
+
+    ``private_link_template`` is accepted for callers of older versions and is
+    deliberately unused: private groups are never linkable.
+    """
     common_groups = [dict(group) for group in groups if isinstance(group, dict)]
     prepared: list[dict[str, Any]] = []
     group_index = {int(group.get("group_id") or 0): group for group in common_groups}
@@ -149,14 +153,19 @@ def build_report(
         group = group_index.get(int(item.get("group_id") or 0), {})
         item["group_title"] = str(group.get("title") or item.get("group_title") or "")
         item["group_username"] = str(group.get("username") or item.get("group_username") or "")
-        if not item.get("link") and int(item.get("rid", 0) or 0) and int(item.get("date", 0) or 0):
-            nick = item["group_username"].lstrip("@")
-            group_id = int(item.get("group_id", 0) or 0)
-            template = public_link_template if nick else private_link_template
+        # Only public channels/groups (the ones with a username) have a usable
+        # public message URL. Private groups stay unlinked so the bot never
+        # emits a link that ends in "message does not exist".
+        nick = item["group_username"].strip().lstrip("@")
+        group_id = int(item.get("group_id", 0) or 0)
+        rid = int(item.get("rid", 0) or 0)
+        date = int(item.get("date", 0) or 0)
+        item["link"] = ""
+        if nick and rid and date:
             try:
-                item["link"] = template.format(
-                    nick=nick, username=nick, rid=int(item["rid"]),
-                    date=int(item["date"]), group_id=group_id, peer_id=group_id,
+                item["link"] = public_link_template.format(
+                    nick=nick, username=nick, rid=rid,
+                    date=date, group_id=group_id, peer_id=group_id,
                 )
             except (KeyError, ValueError):
                 item["link"] = ""
@@ -177,7 +186,13 @@ def build_report(
         username=username,
         uid=uid,
         groups=common_groups,
-        messages=sorted(prepared, key=lambda item: int(item.get("date", 0) or 0), reverse=True),
+        messages=sorted(
+            prepared,
+            key=lambda item: (
+                0 if item.get("link") else 1,
+                -int(item.get("date", 0) or 0),
+            ),
+        ),
         common_groups=common_groups,
         generated_at=generated_at,
     )
@@ -300,11 +315,15 @@ def render_messages(report: StalkReport, page: int, page_size: int, kind: str = 
             else:
                 body = f"[فایل/رسانه: {kind}]"
         link = str(item.get("link") or item.get("url") or "")
+        if link.startswith("https://ble.ir/"):
+            body_line = f"📝 [{body}]({link})"
+        else:
+            body_line = f"📝 {body}"
         link_line = f"🔗 [مشاهده پیام در بله]({link})" if link.startswith("https://ble.ir/") else "🔗 لینک پیام در خروجی منبع موجود نیست"
         lines.extend([
             f"{index}. {group_name}",
             f"🕒 {date}",
-            f"📝 {body}",
+            body_line,
             link_line,
             "────────────────",
         ])
